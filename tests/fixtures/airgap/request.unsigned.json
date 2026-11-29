@@ -1,0 +1,31 @@
+{
+  "format": "lute-airgap/unsigned",
+  "v": 1,
+  "id": "interop0001",
+  "origin": "Lute interop fixture",
+  "assets": {
+    "10458941": {
+      "name": "USDC",
+      "unit": "USDC",
+      "decimals": 6
+    }
+  },
+  "txns": [
+    {
+      "txn": "i6NhbXTOACYloKNmZWXNA+iiZnbNA+ijZ2VurHRlc3RuZXQtdjEuMKJnaMQgSGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiKjZ3JwxCB8lWI4eygR0JvYPFOT5rVU8MNyaKOGc1C5KDznQuonQaJsds0H0KRub3RlxAdpbnRlcm9wo3JjdsQg/mhBA+cq8zuRsa65I66cBV9JsnMdC0C0I/cF/Zd0PGajc25kxCDJE8Cs272BSmYGEQaV4QLw9NFY8ZX6NLBvJ3j73j823qR0eXBlo3BheQ==",
+      "signer": "ZEJ4BLG3XWAUUZQGCEDJLYIC6D2NCWHRSX5DJMDPE54PXXR7G3PCQTARXU"
+    },
+    {
+      "txn": "i6RhYW10zgC+vCCkYXJjdsQg/mhBA+cq8zuRsa65I66cBV9JsnMdC0C0I/cF/Zd0PGajZmVlzQPoomZ2zQPoo2dlbqx0ZXN0bmV0LXYxLjCiZ2jEIEhjtRiks8hOyBDyLU8QgcsPcfBZp6wg3sYvf3DlCToio2dycMQgfJViOHsoEdCb2DxTk+a1VPDDcmijhnNQuSg850LqJ0GibHbNB9Cjc25kxCB5tVYuj+ZU+UB4sRLoqYunkB+FOuaVvtfg45ELrQSWZKR0eXBlpWF4ZmVypHhhaWTOAJ+XPQ==",
+      "signer": "PG2VMLUP4ZKPSQDYWEJORKMLU6IB7BJ242K35V7A4OIQXLIESZSCUKNU44"
+    },
+    {
+      "txn": "iqNhbXQBo2ZlZc0D6KJmds0D6KNnZW6sdGVzdG5ldC12MS4womdoxCBIY7UYpLPITsgQ8i1PEIHLD3HwWaesIN7GL39w5Qk6IqNncnDEIHyVYjh7KBHQm9g8U5PmtVTww3Joo4ZzULkoPOdC6idBomx2zQfQo3JjdsQgyRPArNu9gUpmBhEGleEC8PTRWPGV+jSwbyd4+94/Nt6jc25kxCD+aEED5yrzO5GxrrkjrpwFX0mycx0LQLQj9wX9l3Q8ZqR0eXBlo3BheQ==",
+      "signer": "ZEJ4BLG3XWAUUZQGCEDJLYIC6D2NCWHRSX5DJMDPE54PXXR7G3PCQTARXU"
+    },
+    {
+      "txn": "iqNhbXQCo2ZlZc0D6KJmds0D6KNnZW6sdGVzdG5ldC12MS4womdoxCBIY7UYpLPITsgQ8i1PEIHLD3HwWaesIN7GL39w5Qk6IqNncnDEIHyVYjh7KBHQm9g8U5PmtVTww3Joo4ZzULkoPOdC6idBomx2zQfQo3JjdsQgebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmSjc25kxCD+aEED5yrzO5GxrrkjrpwFX0mycx0LQLQj9wX9l3Q8ZqR0eXBlo3BheQ==",
+      "signer": null
+    }
+  ]
+}

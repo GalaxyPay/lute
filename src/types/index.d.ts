@@ -1,5 +1,6 @@
 import type { modelsv2, Transaction } from "algosdk";
 import type { ScopeType } from "@/classes/LuteData";
+import type { UnsignedFile } from "@/utils/airgapFormat";
 
 export interface SnackBar {
   text: string;
@@ -240,6 +241,11 @@ export interface LuteAccount {
    * Missing on older accounts until the seed next signs.
    */
   falconPk?: string;
+  /**
+   * Set when the key lives on a Lute Airgap stick: Lute holds no secret and
+   * signs by exchanging files. Names the key type on the stick.
+   */
+  airgap?: "falcon25" | "algo25";
 }
 
 /**
@@ -249,10 +255,12 @@ export interface LuteAccount {
  * - keystore-opaque: one-way 1.x material; mnemonic must be re-entered to export
  * - legacy-seed: 1.x seed that did not decrypt under the wallet password
  * - legacy-key: 1.x non-extractable Algo25 CryptoKey
+ * - airgap: on a Lute Airgap stick; signed by file exchange
  */
 export type SecretStatus =
   | "none"
   | "ledger"
+  | "airgap"
   | "passkey"
   | "keystore"
   | "keystore-opaque"
@@ -269,6 +277,16 @@ export interface AccountInfo extends LuteAccount {
   info?: AccountHD;
   globalIdx: number;
   ns?: NsRecord;
+}
+
+/** A request that is out for signing on an airgapped device. */
+export interface AirgapExchange {
+  request: UnsignedFile;
+  /** The earliest last-valid round in the request: its deadline. */
+  lastValid: bigint;
+  /** Signed blobs by request index; null where the device was not asked. */
+  resolve(blobs: (Uint8Array | null)[]): void;
+  reject(err: Error): void;
 }
 
 export interface NsRecord {

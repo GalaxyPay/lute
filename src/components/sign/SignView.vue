@@ -1,5 +1,6 @@
 <template>
   <device-selector v-if="store.device.showSelector" />
+  <airgap-exchange v-else-if="store.airgap" :key="store.airgap.request.id" />
   <div v-else class="ext-page sign-view" :class="loading && 'sign-view--busy'">
     <v-progress-linear v-if="loading" indeterminate height="3" />
     <template v-if="!loading">
@@ -102,6 +103,7 @@
 
 <script lang="ts" setup>
 import LuteTxns from "@/classes/LuteTxns";
+import Airgap from "@/services/Airgap";
 import Algo from "@/services/Algo";
 import Signer from "@/services/Signer";
 import type { AccountInfo } from "@/types";
@@ -287,6 +289,7 @@ async function handlePass(success: boolean, pass: string) {
 }
 
 window.onbeforeunload = () => {
+  Airgap.cancel();
   // Closed by the window's own X: still give the dapp the reason.
   if (luteTxns.value.signerError && !luteTxns.value.finished)
     return luteTxns.value.rejectUnsignable();

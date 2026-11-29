@@ -16,6 +16,8 @@ declare module 'vue' {
     AccountsOverview: typeof import('./components/AccountsOverview.vue')['default']
     AccountTable: typeof import('./components/addAccount/AccountTable.vue')['default']
     AddAccountDialog: typeof import('./components/addAccount/AddAccountDialog.vue')['default']
+    Airgap: typeof import('./components/addAccount/Airgap.vue')['default']
+    AirgapExchange: typeof import('./components/sign/AirgapExchange.vue')['default']
     AlgoIcon: typeof import('./components/svg/AlgoIcon.vue')['default']
     AppBar: typeof import('./components/AppBar.vue')['default']
     AppNav: typeof import('./components/AppNav.vue')['default']

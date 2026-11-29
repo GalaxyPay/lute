@@ -255,6 +255,9 @@ export default class LuteData {
       throw fail("is rekeyed; sign in with the account it is rekeyed to");
     // A watch or multi-sig account.
     if (!acct.canSign) throw fail("has no signing key in Lute");
+    // The airgapped device signs transactions only, which it can display.
+    if (acct.airgap)
+      throw fail("is an Airgap account, and can only sign transactions");
     // The account must sign with the scheme the request names.
     if (!!acct.isFalcon25 !== isFalcon)
       throw fail(`is not a ${isFalcon ? "Falcon" : "ed25519"} account`);

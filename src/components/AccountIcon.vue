@@ -13,6 +13,7 @@ const label = computed(() => {
   if (item.appId) return "Multi-sig";
   if (item.subType === "hd") return "HD";
   if (item.subType === "rekey") return "Rekeyed";
+  if (item.airgap) return "Airgap";
   if (item.isHot) return "Algo25";
   if (item.seedId && item.slot != null) return "HD";
   if (item.slot != null) return "Ledger";
