@@ -11,7 +11,7 @@ export async function getAssetInfo(id: bigint, noImage: boolean = false) {
       | "assets-betanet"
       | "assets-mainnet"
       | "assets-testnet"
-      | "assets-voi mainnet"
+      | "assets-voi"
       | "assets-voi testnet";
     if (!["LocalNet", "FNet"].includes(appStore.networkName)) {
       assetInfo = await get(storeName, numId);

@@ -91,7 +91,7 @@ onBeforeMount(async () => {
 
 async function goldCheck() {
   if (store.theme === "gold") {
-    if (!store.isLutier && store.networkName.includes("MainNet")) {
+    if (!store.isLutier && store.network.lutier) {
       await store.setTheme("dark");
     }
   }
