@@ -33,7 +33,7 @@ interface LuteDB extends DBSchema {
     key: number;
     value: modelsv2.Asset;
   };
-  "assets-voi mainnet": {
+  "assets-voi": {
     key: number;
     value: modelsv2.Asset;
   };
@@ -62,11 +62,22 @@ interface LuteDB extends DBSchema {
   };
 }
 
+/** @legacy-read: Voi's network name before it became "Voi". */
+const LEGACY_VOI = "Voi MainNet";
+
+/**
+ * Brings account records to the current format. Every account list writer,
+ * sync included, goes through this, so a record from an older build is fixed
+ * on arrival.
+ */
 export function stampAccounts(accounts: LuteAccount[]) {
-  return accounts.map((a) => (a.v ? a : { ...a, v: ACCOUNT_VERSION }));
+  return accounts.map((a) => {
+    const b = a.network === LEGACY_VOI ? { ...a, network: "Voi" } : a;
+    return b.v ? b : { ...b, v: ACCOUNT_VERSION };
+  });
 }
 
-const dbLute = openDB<LuteDB>("lute", 4, {
+const dbLute = openDB<LuteDB>("lute", 5, {
   async upgrade(db, oldVersion, _newVersion, tx) {
     if (oldVersion < 1) {
       db.createObjectStore("app");
@@ -81,7 +92,7 @@ const dbLute = openDB<LuteDB>("lute", 4, {
       });
     }
     if (oldVersion < 2) {
-      db.createObjectStore("assets-voi mainnet", { keyPath: "index" });
+      db.createObjectStore("assets-voi", { keyPath: "index" });
     }
     if (oldVersion < 3) {
       db.createObjectStore("falcon25-seeds");
@@ -98,9 +109,24 @@ const dbLute = openDB<LuteDB>("lute", 4, {
       const seedIds = await tx.objectStore("seeds").getAllKeys();
       await app.put(Math.max(0, ...seedIds) + 1, "nextSeedId");
     }
+    if (oldVersion < 5) {
+      // "Voi MainNet" became "Voi". The asset cache store is named after the
+      // network, so it is renamed in place; one created above already is.
+      if (oldVersion >= 2) {
+        const assets = tx.objectStore(
+          `assets-${LEGACY_VOI.toLowerCase()}` as "assets-voi"
+        );
+        assets.name = "assets-voi";
+      }
+      const app = tx.objectStore("app");
+      if ((await app.get("networkName")) === LEGACY_VOI)
+        await app.put("Voi", "networkName");
+      const accounts: LuteAccount[] | undefined = await app.get("accounts");
+      if (accounts) await app.put(stampAccounts(accounts), "accounts");
+    }
   },
   blocked() {
-    // An older build in another tab holds the v3 connection open.
+    // An older build in another tab holds its connection open.
     const message = "Close other Lute tabs to finish updating.";
     console.warn(`[Lute] ${message}`);
     try {
