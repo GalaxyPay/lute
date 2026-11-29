@@ -832,11 +832,3 @@ pre {
   background: rgba(var(--v-theme-error), 0.12);
   color: rgb(var(--v-theme-error-text)) !important;
 }
-.v-chip.net-chip::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin-inline-end: 6px;
-  border-radius: 50%;
-  background: rgb(var(--v-theme-error));
-}

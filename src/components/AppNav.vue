@@ -81,14 +81,7 @@
         item-title="name"
         v-model="network"
         hide-details
-      >
-        <template #prepend-inner>
-          <span
-            class="net-dot"
-            :class="store.networkName === 'MainNet' ? 'bg-success' : 'bg-error'"
-          />
-        </template>
-      </v-select>
+      />
     </div>
     <template #append>
       <div class="drawer-footer">
@@ -222,12 +215,6 @@ const network = computed({
 }
 .drawer-network :deep(.v-field__input) {
   font-size: 13px;
-}
-.net-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-inline-end: 2px;
 }
 .drawer-footer {
   display: flex;
