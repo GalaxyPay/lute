@@ -4,7 +4,7 @@
 //
 // After changing it, copy the file to the signer's testdata, regenerate its
 // golden output there, and copy request.signed.json and accounts.json back.
-import { buildUnsignedFile, serialize } from "../../../src/utils/airgapFormat";
+import { buildTxnsFile, serialize } from "../../../src/utils/airgapFormat";
 import {
   assignGroupID,
   makeAssetTransferTxnWithSuggestedParamsFromObject,
@@ -58,7 +58,7 @@ const group = assignGroupID([
   }),
 ]);
 
-const file = buildUnsignedFile(
+const file = buildTxnsFile(
   "interop0001",
   [
     { txn: group[0]!, signer: FALCON },

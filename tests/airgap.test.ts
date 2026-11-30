@@ -5,8 +5,8 @@ import Airgap from "@/services/Airgap";
 import type { AccountInfo, AirgapExchange } from "@/types";
 import {
   buildAccountsFile,
-  buildSignedFile,
-  parseUnsignedFile,
+  addSignatures,
+  parseTxnsFile,
   serialize,
 } from "@/utils/airgapFormat";
 import { signer } from "@/utils/signers";
@@ -66,7 +66,7 @@ function pay(sender: string, amount: number) {
 
 /** What the device does with a request: sign every item it is asked to. */
 async function deviceSigns(exchange: AirgapExchange) {
-  const { items, file } = parseUnsignedFile(serialize(exchange.request));
+  const { items, file } = parseTxnsFile(serialize(exchange.request));
   const stxns = await Promise.all(
     items.map(async (item) => {
       if (item.signer !== falconAddr) return null;
@@ -80,7 +80,7 @@ async function deviceSigns(exchange: AirgapExchange) {
       return (await s.txnSigner([item.txn], [0]))[0]!;
     })
   );
-  return serialize(buildSignedFile(file.id, stxns));
+  return serialize(addSignatures(file, stxns));
 }
 
 async function nextExchange() {
@@ -160,12 +160,51 @@ describe("Airgap signing", () => {
     expect(() => Airgap.submit(exchange, forged)).toThrow(
       /not the transaction that was requested/
     );
-    expect(() => Airgap.submit(exchange, "{}")).toThrow(/Not a signed/);
+    expect(() => Airgap.submit(exchange, "{}")).toThrow(/Not a Lute Airgap/);
+    // The request itself, brought back before it was signed.
+    expect(() => Airgap.submit(exchange, serialize(exchange.request))).toThrow(
+      /not been signed yet/
+    );
     expect(store.airgap).toBe(exchange);
 
     Airgap.cancel();
     await expect(pending).rejects.toMatchObject({ cause: 4001 });
     expect(store.airgap).toBeUndefined();
+  });
+
+  it("reads the signed file from the stick's folder and deletes it", async () => {
+    const pending = Airgap.signTxns(
+      [pay(falconAddr, 5)],
+      new Map([[0, falconAddr]])
+    );
+    const exchange = await nextExchange();
+    // A folder on the stick, as the File System Access API hands it over.
+    const files = new Map<string, string>();
+    const folder = {
+      name: "lute-airgap",
+      async getFileHandle(name: string) {
+        if (!files.has(name))
+          throw new DOMException("not found", "NotFoundError");
+        return { getFile: async () => new File([files.get(name)!], name) };
+      },
+      async removeEntry(name: string) {
+        files.delete(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const unsigned = Airgap.requestFileName(exchange);
+    const signed = Airgap.signedFileName(exchange);
+
+    // Nothing there: the caller falls back to a file picker.
+    expect(await Airgap.loadFromFolder(exchange, folder)).toBe(false);
+    files.set(unsigned, serialize(exchange.request));
+    await expect(Airgap.loadFromFolder(exchange, folder)).rejects.toThrow(
+      /not been signed yet/
+    );
+    // Both names, as an interrupted signing on the device can leave them.
+    files.set(signed, await deviceSigns(exchange));
+    expect(await Airgap.loadFromFolder(exchange, folder)).toBe(true);
+    expect((await pending).size).toBe(1);
+    expect([...files.keys()]).toEqual([]);
   });
 
   it("is what the wallet's signer uses for an Airgap account", async () => {

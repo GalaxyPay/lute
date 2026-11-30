@@ -5,20 +5,31 @@
       <div class="airgap-step">
         <div class="airgap-num">1</div>
         <div class="airgap-text">
-          <div>
+          <div v-if="toFolder">
+            Plug in your transfer USB stick, click
+            <b>Save request</b> and choose the
+            <span class="font-mono">{{ TRANSFER_DIR }}</span> folder on it.
+          </div>
+          <div v-else>
             Download the request and save it into the
             <span class="font-mono">{{ TRANSFER_DIR }}</span> folder on your
             transfer USB stick.
+          </div>
+          <div v-if="braveTip" class="airgap-tip">
+            In Brave, Lute can save to the stick and clean up after itself once
+            you turn on
+            <span class="font-mono">{{ Airgap.BRAVE_FLAG }}</span> and restart
+            the browser.
           </div>
           <v-btn
             class="mt-3"
             variant="flat"
             :prepend-icon="mdiDownload"
-            text="Download request"
-            @click="download()"
+            :text="toFolder ? 'Save request' : 'Download request'"
+            @click="save()"
           />
           <div v-if="downloaded" class="airgap-file font-mono">
-            {{ requestName }}
+            {{ savedWhere }}
           </div>
         </div>
       </div>
@@ -34,15 +45,17 @@
         <div class="airgap-num">3</div>
         <div class="airgap-text">
           <div>
-            Bring the transfer stick back and choose the signed file,
+            Bring the transfer stick back, plug it in and click
+            <b>Load signed file</b>. The device renamed the request to
             <span class="font-mono">{{ signedName }}</span>.
           </div>
           <v-btn
             class="mt-3"
             :variant="downloaded ? 'flat' : 'outlined'"
             :prepend-icon="mdiUpload"
-            text="Choose signed file"
-            @click="picker?.click()"
+            :loading="loading"
+            text="Load signed file"
+            @click="load()"
           />
           <input
             ref="picker"
@@ -85,10 +98,16 @@ const store = useAppStore();
 const exchange = store.airgap!;
 const requestName = Airgap.requestFileName(exchange);
 const signedName = Airgap.signedFileName(exchange);
+const toFolder = Airgap.canSaveToFolder();
+const braveTip = Airgap.braveWithoutFolders();
 const picker = ref<HTMLInputElement>();
 const downloaded = ref(false);
+const savedWhere = ref("");
+const loading = ref(false);
 const error = ref("");
 const expiry = ref("");
+// Where the request was saved; the signed file is looked for there.
+let folder: FileSystemDirectoryHandle | undefined;
 
 // A request is only good until its last valid round. Tell the user roughly
 // how long the trip to the device may take.
@@ -111,9 +130,46 @@ onMounted(async () => {
   }
 });
 
-function download() {
-  Airgap.download(exchange);
-  downloaded.value = true;
+async function save() {
+  error.value = "";
+  if (!toFolder) {
+    Airgap.download(exchange);
+    downloaded.value = true;
+    savedWhere.value = requestName;
+    return;
+  }
+  try {
+    const saved = await Airgap.saveToFolder(exchange);
+    if (!saved) return;
+    folder = saved;
+    downloaded.value = true;
+    savedWhere.value = `${saved.name}/${requestName}`;
+  } catch (err: any) {
+    console.error(err);
+    error.value = `Could not save the request: ${err.message}`;
+  }
+}
+
+// Reads the signed file from where the request was saved, without asking.
+// When it is not there, the user picks it, starting in that same place.
+async function load() {
+  error.value = "";
+  try {
+    if (folder) {
+      loading.value = true;
+      const done = await Airgap.loadFromFolder(exchange, folder);
+      loading.value = false;
+      if (done) return;
+    }
+    const text = await Airgap.pickFile();
+    if (text === null) picker.value?.click();
+    else if (text !== undefined) Airgap.submit(exchange, text);
+  } catch (err: any) {
+    console.error(err);
+    error.value = err.message;
+  } finally {
+    loading.value = false;
+  }
 }
 
 async function upload(event: Event) {
@@ -176,6 +232,12 @@ async function upload(event: Event) {
   font-size: 12px;
   color: rgb(var(--v-theme-text-muted));
   word-break: break-all;
+}
+.airgap-tip {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: rgb(var(--v-theme-text-muted));
+  word-break: break-word;
 }
 .airgap-expiry {
   font-size: 12.5px;

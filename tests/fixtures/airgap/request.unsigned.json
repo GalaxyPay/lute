@@ -1,5 +1,5 @@
 {
-  "format": "lute-airgap/unsigned",
+  "format": "lute-airgap/txns",
   "v": 1,
   "id": "interop0001",
   "origin": "Lute interop fixture",

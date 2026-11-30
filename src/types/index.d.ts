@@ -1,6 +1,6 @@
 import type { modelsv2, Transaction } from "algosdk";
 import type { ScopeType } from "@/classes/LuteData";
-import type { UnsignedFile } from "@/utils/airgapFormat";
+import type { TxnsFile } from "@/utils/airgapFormat";
 
 export interface SnackBar {
   text: string;
@@ -281,7 +281,7 @@ export interface AccountInfo extends LuteAccount {
 
 /** A request that is out for signing on an airgapped device. */
 export interface AirgapExchange {
-  request: UnsignedFile;
+  request: TxnsFile;
   /** The earliest last-valid round in the request: its deadline. */
   lastValid: bigint;
   /** Signed blobs by request index; null where the device was not asked. */

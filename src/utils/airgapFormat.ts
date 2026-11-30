@@ -15,14 +15,17 @@ import {
   type Transaction,
 } from "algosdk";
 
-export const UNSIGNED_FORMAT = "lute-airgap/unsigned";
-export const SIGNED_FORMAT = "lute-airgap/signed";
+export const TXNS_FORMAT = "lute-airgap/txns";
 export const ACCOUNTS_FORMAT = "lute-airgap/accounts";
 export const FORMAT_VERSION = 1;
 
 /** Folder on the transfer stick that both sides read and write. */
 export const TRANSFER_DIR = "lute-airgap";
-export const UNSIGNED_SUFFIX = ".unsigned.json";
+/**
+ * A transaction file, lute-<id>.json, is renamed lute-<id>.signed.json when
+ * the device signs it. Readers go by the contents, not the name.
+ */
+export const UNSIGNED_SUFFIX = ".json";
 export const SIGNED_SUFFIX = ".signed.json";
 export const ACCOUNTS_FILE = "accounts.json";
 
@@ -41,7 +44,7 @@ export interface AssetHint {
   decimals: number;
 }
 
-export interface UnsignedItem {
+export interface TxnItem {
   /** Base64 canonical msgpack of the unsigned transaction. */
   txn: string;
   /**
@@ -50,30 +53,25 @@ export interface UnsignedItem {
    * reviewed in full.
    */
   signer: string | null;
+  /**
+   * Added by the device: base64 canonical msgpack of the SignedTransaction.
+   * Absent where it did not sign.
+   */
+  stxn?: string;
 }
 
-export interface UnsignedFile {
-  format: typeof UNSIGNED_FORMAT;
+/** A request, before or after the device has added its signatures. */
+export interface TxnsFile {
+  format: typeof TXNS_FORMAT;
   v: typeof FORMAT_VERSION;
   /** Ties the signed file back to this request. */
   id: string;
   created?: string;
-  /** Who built the request, e.g. "Lute 2.2.0". Shown, never trusted. */
+  /** Who built the request, e.g. "Lute 2.2.0". For troubleshooting only. */
   origin?: string;
-  txns: UnsignedItem[];
+  txns: TxnItem[];
   /** Keyed by asset id. */
   assets?: Record<string, AssetHint>;
-}
-
-export interface SignedFile {
-  format: typeof SIGNED_FORMAT;
-  v: typeof FORMAT_VERSION;
-  id: string;
-  /**
-   * One entry per transaction of the request, in order: base64 canonical
-   * msgpack of the SignedTransaction, or null where nothing was signed.
-   */
-  stxns: (string | null)[];
 }
 
 export interface AirgapAccount {
@@ -173,24 +171,29 @@ export interface DecodedItem {
   /** The exact bytes from the file; signed output must carry these back. */
   bytes: Uint8Array;
   signer: string | null;
+  /** What the device added, if it signed this one. */
+  signed?: { blob: Uint8Array; stxn: SignedTransaction };
 }
 
-export interface DecodedUnsigned {
-  file: UnsignedFile;
+export interface DecodedTxns {
+  file: TxnsFile;
   items: DecodedItem[];
 }
 
-/** Validates everything, so callers never see a half-formed request. */
-export function parseUnsignedFile(text: string): DecodedUnsigned {
-  const data = parseJson(text, "Request file");
-  checkHeader(data, UNSIGNED_FORMAT, "an unsigned transaction file");
+/**
+ * Reads a transaction file, signed or not. Validates everything, so callers
+ * never see a half-formed request.
+ */
+export function parseTxnsFile(text: string): DecodedTxns {
+  const data = parseJson(text, "Transaction file");
+  checkHeader(data, TXNS_FORMAT, "a Lute Airgap transaction file");
   const id = checkId(data.id);
   if (!Array.isArray(data.txns) || data.txns.length === 0)
     throw new FormatError("Request has no transactions");
   if (data.txns.length > MAX_TXNS)
     throw new FormatError(`Request has more than ${MAX_TXNS} transactions`);
 
-  const txns: UnsignedItem[] = [];
+  const txns: TxnItem[] = [];
   const items: DecodedItem[] = [];
   data.txns.forEach((raw: unknown, i: number) => {
     const n = i + 1;
@@ -213,8 +216,21 @@ export function parseUnsignedFile(text: string): DecodedUnsigned {
     else if (typeof raw.signer === "string" && isValidAddress(raw.signer))
       signer = raw.signer;
     else throw new FormatError(`Transaction ${n} has an invalid signer`);
-    txns.push({ txn: raw.txn as string, signer });
-    items.push({ txn, bytes, signer });
+    const entry: TxnItem = { txn: raw.txn as string, signer };
+    const item: DecodedItem = { txn, bytes, signer };
+    if (raw.stxn !== undefined && raw.stxn !== null) {
+      const blob = b64(raw.stxn, `Signed transaction ${n}`);
+      try {
+        item.signed = { blob, stxn: decodeSignedTransaction(blob) };
+      } catch (err) {
+        throw new FormatError(
+          `Signed transaction ${n} cannot be decoded: ${(err as Error).message}`
+        );
+      }
+      entry.stxn = raw.stxn as string;
+    }
+    txns.push(entry);
+    items.push(item);
   });
 
   let assets: Record<string, AssetHint> | undefined;
@@ -240,8 +256,8 @@ export function parseUnsignedFile(text: string): DecodedUnsigned {
     }
   }
 
-  const file: UnsignedFile = {
-    format: UNSIGNED_FORMAT,
+  const file: TxnsFile = {
+    format: TXNS_FORMAT,
     v: FORMAT_VERSION,
     id,
     created: optionalString(data.created, "created", 64),
@@ -252,13 +268,13 @@ export function parseUnsignedFile(text: string): DecodedUnsigned {
   return { file, items };
 }
 
-export function buildUnsignedFile(
+export function buildTxnsFile(
   id: string,
   items: { txn: Transaction; signer: string | null }[],
-  extra: Pick<UnsignedFile, "origin" | "assets" | "created"> = {}
-): UnsignedFile {
+  extra: Pick<TxnsFile, "origin" | "assets" | "created"> = {}
+): TxnsFile {
   return {
-    format: UNSIGNED_FORMAT,
+    format: TXNS_FORMAT,
     v: FORMAT_VERSION,
     id: checkId(id),
     ...extra,
@@ -269,50 +285,21 @@ export function buildUnsignedFile(
   };
 }
 
-export function buildSignedFile(
-  id: string,
+/**
+ * What the device does to a request once signed: the same file, with a
+ * SignedTransaction beside each transaction it signed. Lute only reads such
+ * files; this is for tests and tools.
+ */
+export function addSignatures(
+  file: TxnsFile,
   stxns: (Uint8Array | null)[]
-): SignedFile {
+): TxnsFile {
   return {
-    format: SIGNED_FORMAT,
-    v: FORMAT_VERSION,
-    id: checkId(id),
-    stxns: stxns.map((s) => (s ? bytesToBase64(s) : null)),
-  };
-}
-
-export interface DecodedSigned {
-  file: SignedFile;
-  stxns: ({ blob: Uint8Array; stxn: SignedTransaction } | null)[];
-}
-
-export function parseSignedFile(text: string): DecodedSigned {
-  const data = parseJson(text, "Signed file");
-  checkHeader(data, SIGNED_FORMAT, "a signed transaction file");
-  const id = checkId(data.id);
-  if (!Array.isArray(data.stxns))
-    throw new FormatError("Signed file has no transaction list");
-  if (data.stxns.length > MAX_TXNS)
-    throw new FormatError(`Signed file has more than ${MAX_TXNS} transactions`);
-  const raw: (string | null)[] = [];
-  const stxns = data.stxns.map((s: unknown, i: number) => {
-    if (s === null) {
-      raw.push(null);
-      return null;
-    }
-    const blob = b64(s, `Signed transaction ${i + 1}`);
-    raw.push(s as string);
-    try {
-      return { blob, stxn: decodeSignedTransaction(blob) };
-    } catch (err) {
-      throw new FormatError(
-        `Signed transaction ${i + 1} cannot be decoded: ${(err as Error).message}`
-      );
-    }
-  });
-  return {
-    file: { format: SIGNED_FORMAT, v: FORMAT_VERSION, id, stxns: raw },
-    stxns,
+    ...file,
+    txns: file.txns.map((item, i) => {
+      const s = stxns[i];
+      return s ? { ...item, stxn: bytesToBase64(s) } : { ...item };
+    }),
   };
 }
 
@@ -321,21 +308,28 @@ export function parseSignedFile(text: string): DecodedSigned {
  * id, same length, and every signed transaction byte-identical to the one
  * sent out. Returns the blobs for the indexes that had a signer.
  *
+ * Everything is compared with the request Lute holds, never with the
+ * transactions written in the file, which could have been changed.
+ *
  * It does not verify signatures; the network does, and a bad one can only
  * be rejected, never accepted for a different transaction.
  */
 export function matchSignedToRequest(
-  request: UnsignedFile,
-  signed: DecodedSigned
+  request: TxnsFile,
+  signed: DecodedTxns
 ): (Uint8Array | null)[] {
   if (signed.file.id !== request.id)
     throw new FormatError(
-      "This signed file answers a different request. Pick the file whose name matches the one you downloaded."
+      "This file is for a different request. Pick the file whose name matches the one you saved."
     );
-  if (signed.stxns.length !== request.txns.length)
+  if (signed.items.length !== request.txns.length)
     throw new FormatError("Signed file does not match the request");
+  if (signed.items.every((item) => !item.signed))
+    throw new FormatError(
+      "This request has not been signed yet. Take it to the airgapped device and sign it there first."
+    );
   return request.txns.map((item, i) => {
-    const entry = signed.stxns[i];
+    const entry = signed.items[i]!.signed;
     if (!item.signer) return null;
     if (!entry)
       throw new FormatError(
@@ -386,6 +380,6 @@ export function sameBytes(a: Uint8Array, b: Uint8Array) {
   return true;
 }
 
-export function serialize(file: UnsignedFile | SignedFile | AccountsFile) {
+export function serialize(file: TxnsFile | AccountsFile) {
   return JSON.stringify(file, null, 2) + "\n";
 }

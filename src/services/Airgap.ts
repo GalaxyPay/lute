@@ -1,21 +1,22 @@
 /**
  * Signing for accounts whose keys live on a Lute Airgap stick. Lute writes a
- * request file, the user carries it to the offline device and brings back a
- * file of signatures; nothing secret is ever on this side.
+ * request file, the user carries it to the offline device, which signs it
+ * and renames it, and brings it back; nothing secret is ever on this side.
  */
 import type { AirgapExchange, LuteAccount } from "@/types";
 import {
   type AccountsFile,
   type AirgapAccount,
   type AssetHint,
-  buildUnsignedFile,
+  buildTxnsFile,
   FormatError,
   matchSignedToRequest,
   newRequestId,
   parseAccountsFile,
-  parseSignedFile,
+  parseTxnsFile,
   serialize,
   signedFileName,
+  TRANSFER_DIR,
   unsignedFileName,
 } from "@/utils/airgapFormat";
 import { getAssetInfo } from "@/utils/assetInfo";
@@ -74,7 +75,7 @@ async function signTxns(
 ): Promise<Map<number, Uint8Array>> {
   const store = useAppStore();
   const id = newRequestId((b) => crypto.getRandomValues(bs(b)));
-  const request = buildUnsignedFile(
+  const request = buildTxnsFile(
     id,
     group.map((txn, i) => ({ txn, signer: signers.get(i) ?? null })),
     {
@@ -108,11 +109,9 @@ function cancel() {
   useAppStore().airgap?.reject(rejected());
 }
 
-/** Checks an uploaded file against the open request and completes it. */
+/** Checks a file from the device against the open request and completes it. */
 function submit(exchange: AirgapExchange, text: string) {
-  exchange.resolve(
-    matchSignedToRequest(exchange.request, parseSignedFile(text))
-  );
+  exchange.resolve(matchSignedToRequest(exchange.request, parseTxnsFile(text)));
 }
 
 function download(exchange: AirgapExchange) {
@@ -125,6 +124,164 @@ function download(exchange: AirgapExchange) {
   a.download = unsignedFileName(exchange.request.id);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// The File System Access API, which Chrome has on the desktop. TypeScript's
+// DOM types leave out the pickers and permission checks.
+interface PickerOptions {
+  id?: string;
+  mode?: "read" | "readwrite";
+  types?: { description: string; accept: Record<string, string[]> }[];
+}
+interface FolderAccess {
+  showDirectoryPicker?(o: PickerOptions): Promise<FileSystemDirectoryHandle>;
+  showOpenFilePicker?(o: PickerOptions): Promise<FileSystemFileHandle[]>;
+}
+type Permissioned = FileSystemDirectoryHandle & {
+  queryPermission?(o: { mode: "read" | "readwrite" }): Promise<PermissionState>;
+};
+
+/**
+ * Shared by every picker here, so each opens where the last one was used:
+ * after the first time, on the transfer stick.
+ */
+const PICKER_ID = "lute-airgap";
+
+const access = () => window as unknown as FolderAccess;
+
+/** Whether the request can be saved straight into a folder on the stick. */
+const canSaveToFolder = () => !!access().showDirectoryPicker;
+
+/** The flag that turns the File System Access API on in Brave. */
+const BRAVE_FLAG = "brave://flags/#file-system-access-api";
+
+/**
+ * Whether this is Brave with the File System Access API turned off, as it
+ * is by default. The user can turn it on, so Lute says how.
+ */
+const braveWithoutFolders = () =>
+  !canSaveToFolder() && "brave" in window.navigator;
+
+function isAbort(err: unknown) {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+/**
+ * Asks for the transfer stick's folder and writes the request there. The
+ * user may pick the stick itself or its lute-airgap folder; the device looks
+ * in both. Resolves with the folder, to read the signed file back from, or
+ * undefined if the user closed the picker.
+ */
+async function saveToFolder(
+  exchange: AirgapExchange
+): Promise<FileSystemDirectoryHandle | undefined> {
+  let picked: FileSystemDirectoryHandle;
+  try {
+    picked = await access().showDirectoryPicker!({
+      id: PICKER_ID,
+      mode: "readwrite",
+    });
+  } catch (err) {
+    if (isAbort(err)) return undefined;
+    throw err;
+  }
+  let folder = picked;
+  if (picked.name !== TRANSFER_DIR)
+    folder = await picked.getDirectoryHandle(TRANSFER_DIR).catch(() => picked);
+  const file = await folder.getFileHandle(
+    unsignedFileName(exchange.request.id),
+    { create: true }
+  );
+  const out = await file.createWritable();
+  await out.write(serialize(exchange.request));
+  await out.close();
+  return folder;
+}
+
+async function readIfThere(folder: FileSystemDirectoryHandle, name: string) {
+  try {
+    return await (await folder.getFileHandle(name)).getFile();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Removes the request's file from the stick once Lute has its signatures.
+ * Until it expires, a signed transaction can be sent by anyone holding the
+ * stick, and afterwards it is still a record of the user's transactions.
+ * Best effort: a file left behind can be deleted on the device.
+ */
+async function deleteRequestFiles(
+  folder: FileSystemDirectoryHandle,
+  id: string
+) {
+  const perm = await (folder as Permissioned).queryPermission?.({
+    mode: "readwrite",
+  });
+  if (perm && perm !== "granted") return;
+  // An interrupted signing can leave the unsigned file beside the signed.
+  for (const name of [signedFileName(id), unsignedFileName(id)])
+    await folder.removeEntry(name).catch(() => undefined);
+}
+
+/**
+ * Looks for the signed file in the folder the request was saved to, and
+ * submits it, deleting it from the stick. Resolves false when there is
+ * nothing to read there, as when the stick came back with a different drive
+ * letter: the caller then lets the user pick the file.
+ */
+async function loadFromFolder(
+  exchange: AirgapExchange,
+  folder: FileSystemDirectoryHandle
+): Promise<boolean> {
+  // Asking again would use up the click that the file picker needs.
+  const perm = await (folder as Permissioned).queryPermission?.({
+    mode: "read",
+  });
+  if (perm && perm !== "granted") return false;
+  const id = exchange.request.id;
+  const signed = await readIfThere(folder, signedFileName(id));
+  if (signed) {
+    const blobs = matchSignedToRequest(
+      exchange.request,
+      parseTxnsFile(await signed.text())
+    );
+    await deleteRequestFiles(folder, id);
+    exchange.resolve(blobs);
+    return true;
+  }
+  if (await readIfThere(folder, unsignedFileName(id)))
+    throw new FormatError(
+      `${unsignedFileName(id)} has not been signed yet. Take the transfer stick to the airgapped device and sign it there first.`
+    );
+  return false;
+}
+
+/**
+ * Lets the user pick the signed file, starting where the request was saved.
+ * Resolves with its text, or undefined if the picker was closed. Without the
+ * File System Access API, it resolves null: the caller falls back to a file
+ * input.
+ */
+async function pickFile(): Promise<string | null | undefined> {
+  const pick = access().showOpenFilePicker;
+  if (!pick) return null;
+  try {
+    const [handle] = await pick({
+      id: PICKER_ID,
+      types: [
+        {
+          description: "Lute Airgap request",
+          accept: { "application/json": [".json"] },
+        },
+      ],
+    });
+    return await (await handle!.getFile()).text();
+  } catch (err) {
+    if (isAbort(err)) return undefined;
+    throw err;
+  }
 }
 
 /**
@@ -158,6 +315,12 @@ const Airgap = {
   cancel,
   submit,
   download,
+  canSaveToFolder,
+  braveWithoutFolders,
+  BRAVE_FLAG,
+  saveToFolder,
+  loadFromFolder,
+  pickFile,
   readAccounts,
   toLuteAccount,
   requestFileName: (e: AirgapExchange) => unsignedFileName(e.request.id),
