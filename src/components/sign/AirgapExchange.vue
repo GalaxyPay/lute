@@ -1,7 +1,78 @@
 <template>
   <div class="ext-page airgap">
     <div class="airgap-title">Sign on your airgapped device</div>
-    <div class="airgap-body">
+    <div class="airgap-via">
+      <v-btn-toggle
+        v-model="via"
+        mandatory
+        density="compact"
+        variant="outlined"
+        divided
+      >
+        <v-btn
+          value="stick"
+          :prepend-icon="mdiUsbFlashDrive"
+          text="USB stick"
+        />
+        <v-btn value="phone" :prepend-icon="mdiCellphone" text="Phone" />
+      </v-btn-toggle>
+    </div>
+    <div v-if="via === 'phone'" class="airgap-body">
+      <div class="airgap-step">
+        <div class="airgap-num">1</div>
+        <div class="airgap-text">
+          <div>
+            On the phone, open <b>Lute Airgap</b>, choose <b>Sign</b>, and point
+            it at this code until it has read it.
+          </div>
+          <!-- Hidden while scanning, so the camera reads only the phone. -->
+          <v-btn
+            v-if="scanning"
+            class="mt-2 px-0"
+            variant="text"
+            density="compact"
+            text="Show this code again"
+            @click="scanning = false"
+          />
+          <qr-loop v-else class="mt-3" :payload="requestBytes" />
+        </div>
+      </div>
+      <div class="airgap-step">
+        <div class="airgap-num">2</div>
+        <div class="airgap-text">
+          Check every detail on the phone: it is the screen to trust. Then slide
+          to sign.
+        </div>
+      </div>
+      <div class="airgap-step">
+        <div class="airgap-num">3</div>
+        <div class="airgap-text">
+          <div>
+            The phone then shows its own code. Click
+            <b>Scan signed code</b> and hold the phone up to this computer's
+            camera.
+          </div>
+          <qr-scan v-if="scanning" class="mt-3" @payload="scanned" />
+          <v-btn
+            v-else
+            class="mt-3"
+            variant="flat"
+            :prepend-icon="mdiQrcodeScan"
+            text="Scan signed code"
+            @click="startScan()"
+          />
+        </div>
+      </div>
+      <v-alert
+        v-if="error"
+        type="error"
+        variant="tonal"
+        density="compact"
+        :text="error"
+      />
+      <div v-if="expiry" class="airgap-expiry">{{ expiry }}</div>
+    </div>
+    <div v-else class="airgap-body">
       <div class="airgap-step">
         <div class="airgap-num">1</div>
         <div class="airgap-text">
@@ -90,8 +161,17 @@
 <script setup lang="ts">
 import Algo from "@/services/Algo";
 import Airgap from "@/services/Airgap";
-import { TRANSFER_DIR } from "@/utils/airgapFormat";
-import { mdiDownload, mdiUpload } from "@mdi/js";
+import { set } from "@/dbLute";
+import QrLoop from "@/components/airgap/QrLoop.vue";
+import QrScan from "@/components/airgap/QrScan.vue";
+import { serialize, TRANSFER_DIR } from "@/utils/airgapFormat";
+import {
+  mdiCellphone,
+  mdiDownload,
+  mdiQrcodeScan,
+  mdiUpload,
+  mdiUsbFlashDrive,
+} from "@mdi/js";
 
 const store = useAppStore();
 // Captured once: SignView keys this component by request id.
@@ -108,6 +188,41 @@ const error = ref("");
 const expiry = ref("");
 // Where the request was saved; the signed file is looked for there.
 let folder: FileSystemDirectoryHandle | undefined;
+
+// The stick or the phone app. The last choice is remembered with the other
+// settings, as a convenience only.
+const via = ref(store.airgapVia);
+const scanning = ref(false);
+// The request exactly as it would be saved to the stick.
+const requestBytes = new TextEncoder().encode(serialize(exchange.request));
+
+watch(via, (v) => {
+  error.value = "";
+  scanning.value = false;
+  store.airgapVia = v;
+  // Not remembered if this fails; nothing else depends on it.
+  set("app", "airgapVia", v).catch(() => {});
+});
+
+function startScan() {
+  error.value = "";
+  scanning.value = true;
+}
+
+// The phone's code carries the signed file, checked here exactly as the
+// file from the stick would be.
+function scanned(bytes: Uint8Array) {
+  scanning.value = false;
+  try {
+    Airgap.submit(
+      exchange,
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    );
+  } catch (err: any) {
+    console.error(err);
+    error.value = err.message;
+  }
+}
 
 // A request is only good until its last valid round. Tell the user roughly
 // how long the trip to the device may take.
@@ -198,6 +313,9 @@ async function upload(event: Event) {
   font-size: 17px;
   font-weight: 500;
   line-height: 1.35;
+}
+.airgap-via {
+  padding: 6px 18px 0;
 }
 .airgap-body {
   display: flex;

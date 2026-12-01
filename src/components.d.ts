@@ -58,6 +58,8 @@ declare module 'vue' {
     PasswordRemove: typeof import('./components/PasswordRemove.vue')['default']
     PasswordRotate: typeof import('./components/PasswordRotate.vue')['default']
     PickSeed: typeof import('./components/addAccount/seeds/PickSeed.vue')['default']
+    QrLoop: typeof import('./components/airgap/QrLoop.vue')['default']
+    QrScan: typeof import('./components/airgap/QrScan.vue')['default']
     RemoveSeed: typeof import('./components/addAccount/seeds/RemoveSeed.vue')['default']
     ReviewTxn: typeof import('./components/sign/ReviewTxn.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

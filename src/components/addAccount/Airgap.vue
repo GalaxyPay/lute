@@ -9,10 +9,16 @@
           Learn how Lute Airgap works
         </a>
       </div>
-      <div class="airgap-text">
+      <div v-if="scanning" class="airgap-text">
+        On the phone, choose <b>Send accounts to Lute</b>, and hold it up to
+        this computer's camera.
+      </div>
+      <qr-scan v-if="scanning" @payload="scanned" />
+      <div v-else class="airgap-text">
         On the device, choose <b>Send accounts to Lute</b>, then pick the file
         it wrote:
-        <span class="font-mono">{{ TRANSFER_DIR }}/{{ ACCOUNTS_FILE }}</span>
+        <span class="font-mono">{{ TRANSFER_DIR }}/{{ ACCOUNTS_FILE }}</span
+        >. With the phone app, scan its code instead.
       </div>
       <input
         ref="picker"
@@ -65,12 +71,26 @@
     />
   </div>
   <v-card-actions>
-    <v-btn
-      v-if="!found"
-      variant="flat"
-      text="Choose accounts file"
-      @click="picker?.click()"
-    />
+    <template v-if="!found">
+      <v-btn
+        v-if="scanning"
+        variant="text"
+        text="Back"
+        @click="scanning = false"
+      />
+      <v-btn
+        v-else
+        variant="text"
+        :prepend-icon="mdiQrcodeScan"
+        text="Scan from phone"
+        @click="startScan()"
+      />
+      <v-btn
+        variant="flat"
+        text="Choose accounts file"
+        @click="picker?.click()"
+      />
+    </template>
     <v-btn
       v-else
       variant="flat"
@@ -82,7 +102,9 @@
 </template>
 
 <script lang="ts" setup>
+import QrScan from "@/components/airgap/QrScan.vue";
 import { set } from "@/dbLute";
+import { mdiQrcodeScan } from "@mdi/js";
 import Airgap, { AIRGAP_DOCS_URL } from "@/services/Airgap";
 import type { LuteAccount } from "@/types";
 import { deepClone, formatAddr } from "@/utils";
@@ -127,24 +149,50 @@ function holdsKey(addr: string) {
   );
 }
 
+const scanning = ref(false);
+
+function startScan() {
+  error.value = "";
+  scanning.value = true;
+}
+
+// The phone's code carries the accounts file, checked exactly as the file
+// from the stick would be.
+function scanned(bytes: Uint8Array) {
+  scanning.value = false;
+  error.value = "";
+  try {
+    useText(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch (err: any) {
+    console.error(err);
+    error.value = err.message;
+  }
+}
+
 async function upload(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
   error.value = "";
+  scanning.value = false;
   try {
-    const accounts = Airgap.readAccounts(await file.text());
-    if (!accounts.length) throw Error("That file lists no accounts");
-    found.value = accounts.map((a) => {
-      const current = store.accounts.find((c) => c.addr === a.addr);
-      const exists = !!current && (!isWatch(current) || holdsKey(a.addr));
-      return { ...a, selected: !exists, exists };
-    });
+    useText(await file.text());
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
   }
+}
+
+/** Lists the accounts an accounts file holds, from the stick or the phone. */
+function useText(text: string) {
+  const accounts = Airgap.readAccounts(text);
+  if (!accounts.length) throw Error("That file lists no accounts");
+  found.value = accounts.map((a) => {
+    const current = store.accounts.find((c) => c.addr === a.addr);
+    const exists = !!current && (!isWatch(current) || holdsKey(a.addr));
+    return { ...a, selected: !exists, exists };
+  });
 }
 
 async function add() {

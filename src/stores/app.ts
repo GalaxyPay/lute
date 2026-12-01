@@ -39,6 +39,10 @@ const SETTINGS = {
   nsSend: true,
   hideBalances: false,
   autoLockMinutes: 0,
+  // Airgap signing: QR codes per second, and the last way chosen to carry
+  // the request to the signing device.
+  airgapQrSpeed: 12,
+  airgapVia: "stick" as "stick" | "phone",
 };
 
 const hotWalletSupport = crypto.subtle
@@ -94,6 +98,8 @@ export const useAppStore = defineStore("app", {
     nsSend: true,
     hideBalances: false,
     autoLockMinutes: 0,
+    airgapQrSpeed: SETTINGS.airgapQrSpeed,
+    airgapVia: SETTINGS.airgapVia,
     unlocked: false,
     tinyman: undefined as TinyAsset[] | undefined,
     sandboxRouter: undefined as number | undefined,
