@@ -39,6 +39,7 @@ const SETTINGS = {
   nsSend: true,
   hideBalances: false,
   autoLockMinutes: 0,
+  swapSlippage: 1,
   // Airgap signing: QR codes per second, and the last way chosen to carry
   // the request to the signing device.
   airgapQrSpeed: 12,
@@ -98,6 +99,7 @@ export const useAppStore = defineStore("app", {
     nsSend: true,
     hideBalances: false,
     autoLockMinutes: 0,
+    swapSlippage: 1,
     airgapQrSpeed: SETTINGS.airgapQrSpeed,
     airgapVia: SETTINGS.airgapVia,
     unlocked: false,
@@ -320,6 +322,10 @@ export const useAppStore = defineStore("app", {
       if (!next.length) delete all[key];
       this.favoriteAssets = all;
       await set("app", "favoriteAssets", deepClone(all));
+    },
+    async setSwapSlippage(pct: number) {
+      this.swapSlippage = pct;
+      await set("app", "swapSlippage", pct);
     },
     // Other open pages follow through the storage event below.
     async setTheme(name: string | null) {
