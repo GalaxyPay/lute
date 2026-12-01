@@ -38,6 +38,7 @@ const SETTINGS = {
   nsSend: true,
   hideBalances: false,
   autoLockMinutes: 0,
+  swapSlippage: 1,
 };
 
 const hotWalletSupport = crypto.subtle
@@ -93,6 +94,7 @@ export const useAppStore = defineStore("app", {
     nsSend: true,
     hideBalances: false,
     autoLockMinutes: 0,
+    swapSlippage: 1,
     unlocked: false,
     tinyman: undefined as TinyAsset[] | undefined,
     sandboxRouter: undefined as number | undefined,
@@ -306,6 +308,10 @@ export const useAppStore = defineStore("app", {
       if (!next.length) delete all[key];
       this.favoriteAssets = all;
       await set("app", "favoriteAssets", deepClone(all));
+    },
+    async setSwapSlippage(pct: number) {
+      this.swapSlippage = pct;
+      await set("app", "swapSlippage", pct);
     },
     // Other open pages follow through the storage event below.
     async setTheme(name: string | null) {
