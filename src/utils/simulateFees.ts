@@ -144,20 +144,31 @@ export async function simulateFees(
   const grouped = txns.length > 1 || txns.some((t) => t.txn.group);
 
   let addedFees = 0n;
-  const simTxns = txns.map(({ txn, maxFee, simTxn }) => {
-    const copy = decodeUnsignedTransaction(txn.toByte());
-    if (maxFee && maxFee > copy.fee) {
-      const raise = maxFee - copy.fee;
-      addedFees += raise;
-      copy.fee = maxFee;
-      // A lone payment sends that much less, so a send of the whole balance
-      // (Max) does not overspend at its cap. In a group an app may check it.
-      const pay = copy.payment as { amount: bigint } | undefined;
-      if (pay && !grouped)
-        pay.amount -= pay.amount < raise ? pay.amount : raise;
-    }
-    return simTxn ? simTxn(copy) : copy;
-  });
+  const simTxns = await Promise.all(
+    txns.map(async ({ txn, maxFee, simTxn }) => {
+      const copy = decodeUnsignedTransaction(txn.toByte());
+      if (maxFee && maxFee > copy.fee) {
+        // A lone payment the sender covers at its own fee but not at the cap
+        // (Max, or near it) is simulated as sending nothing: its fee does not
+        // depend on the amount, and a cut amount could leave a new receiver
+        // below its min balance. A real overspend is left for algod to
+        // report. In a group an app may check the amount.
+        const pay = copy.payment as { amount: bigint } | undefined;
+        if (pay?.amount && !grouped) {
+          const { amount, minBalance } = await algod
+            .accountInformation(copy.sender)
+            .exclude("all")
+            .do();
+          const spend = pay.amount + minBalance;
+          if (spend + copy.fee <= amount && spend + maxFee > amount)
+            pay.amount = 0n;
+        }
+        addedFees += maxFee - copy.fee;
+        copy.fee = maxFee;
+      }
+      return simTxn ? simTxn(copy) : copy;
+    })
+  );
   regroup(simTxns, grouped);
   const stxns = await Promise.all(
     simTxns.map(async (txn, idx) => {
