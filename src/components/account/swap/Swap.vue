@@ -198,7 +198,6 @@ import { mdiRefresh, mdiSwapVertical } from "@mdi/js";
 import type { modelsv2 } from "algosdk";
 
 const SLIPPAGES = [0.5, 1, 2];
-const SLIPPAGE_KEY = "swap-slippage";
 const IMPACT_WARN = 5;
 const IMPACT_CONFIRM = 15;
 const REFRESH_MS = 20_000;
@@ -309,19 +308,11 @@ function flip() {
   amount.value = undefined;
 }
 
-const slippage = ref(readSlippage());
-watch(slippage, (s) => {
-  try {
-    localStorage.setItem(SLIPPAGE_KEY, String(s));
-  } catch {}
+// Only a listed value is used, whatever the store holds.
+const slippage = computed({
+  get: () => (SLIPPAGES.includes(store.swapSlippage) ? store.swapSlippage : 1),
+  set: (s: number) => store.setSwapSlippage(s),
 });
-function readSlippage() {
-  try {
-    const s = Number(localStorage.getItem(SLIPPAGE_KEY));
-    if (SLIPPAGES.includes(s)) return s;
-  } catch {}
-  return 1;
-}
 
 // Quotes: debounced, refreshed while shown, stale answers dropped.
 const quote = ref<SwapQuote>();

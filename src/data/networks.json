@@ -125,7 +125,7 @@
     "explorer": "https://lora.algokit.io/localnet"
   },
   {
-    "name": "Voi MainNet",
+    "name": "Voi",
     "algod": {
       "url": "https://mainnet-api.voi.nodely.dev",
       "port": "",
