@@ -112,7 +112,7 @@ import {
   ACCOUNTS_FILE,
   type AirgapAccount,
   TRANSFER_DIR,
-} from "@/utils/airgapFormat";
+} from "@galaxypay/lute-airgap/format";
 
 const emit = defineEmits(["close"]);
 const store = useAppStore();
@@ -162,7 +162,7 @@ function scanned(bytes: Uint8Array) {
   scanning.value = false;
   error.value = "";
   try {
-    useText(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    useText(bytes);
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
@@ -185,8 +185,8 @@ async function upload(event: Event) {
 }
 
 /** Lists the accounts an accounts file holds, from the stick or the phone. */
-function useText(text: string) {
-  const accounts = Airgap.readAccounts(text);
+function useText(contents: string | Uint8Array) {
+  const accounts = Airgap.readAccounts(contents);
   if (!accounts.length) throw Error("That file lists no accounts");
   found.value = accounts.map((a) => {
     const current = store.accounts.find((c) => c.addr === a.addr);

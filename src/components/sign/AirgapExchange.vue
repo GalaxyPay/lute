@@ -34,7 +34,7 @@
             text="Show this code again"
             @click="scanning = false"
           />
-          <qr-loop v-else class="mt-3" :payload="requestBytes" />
+          <qr-loop v-else class="mt-3" :payload="request.bytes" />
         </div>
       </div>
       <div class="airgap-step">
@@ -89,8 +89,8 @@
           <div v-if="braveTip" class="airgap-tip">
             In Brave, Lute can save to the stick and clean up after itself once
             you turn on
-            <span class="font-mono">{{ Airgap.BRAVE_FLAG }}</span> and restart
-            the browser.
+            <span class="font-mono">{{ BRAVE_FLAG }}</span> and restart the
+            browser.
           </div>
           <v-btn
             class="mt-3"
@@ -164,7 +164,16 @@ import Airgap from "@/services/Airgap";
 import { set } from "@/dbLute";
 import QrLoop from "@/components/airgap/QrLoop.vue";
 import QrScan from "@/components/airgap/QrScan.vue";
-import { serialize, TRANSFER_DIR } from "@/utils/airgapFormat";
+import { TRANSFER_DIR } from "@galaxypay/lute-airgap/format";
+import {
+  BRAVE_FLAG,
+  braveWithoutFolders,
+  canSaveToFolder,
+  download,
+  loadFromFolder,
+  pickFile,
+  saveToFolder,
+} from "@galaxypay/lute-airgap/web";
 import {
   mdiCellphone,
   mdiDownload,
@@ -175,11 +184,11 @@ import {
 
 const store = useAppStore();
 // Captured once: SignView keys this component by request id.
-const exchange = store.airgap!;
-const requestName = Airgap.requestFileName(exchange);
-const signedName = Airgap.signedFileName(exchange);
-const toFolder = Airgap.canSaveToFolder();
-const braveTip = Airgap.braveWithoutFolders();
+const request = store.airgap!;
+const requestName = request.fileName;
+const signedName = request.signedFileName;
+const toFolder = canSaveToFolder();
+const braveTip = braveWithoutFolders();
 const picker = ref<HTMLInputElement>();
 const downloaded = ref(false);
 const savedWhere = ref("");
@@ -193,8 +202,6 @@ let folder: FileSystemDirectoryHandle | undefined;
 // settings, as a convenience only.
 const via = ref(store.airgapVia);
 const scanning = ref(false);
-// The request exactly as it would be saved to the stick.
-const requestBytes = new TextEncoder().encode(serialize(exchange.request));
 
 watch(via, (v) => {
   error.value = "";
@@ -209,15 +216,12 @@ function startScan() {
   scanning.value = true;
 }
 
-// The phone's code carries the signed file, checked here exactly as the
-// file from the stick would be.
+// The phone's code carries the signed file, checked exactly as the file
+// from the stick would be.
 function scanned(bytes: Uint8Array) {
   scanning.value = false;
   try {
-    Airgap.submit(
-      exchange,
-      new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-    );
+    request.submit(bytes);
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
@@ -230,7 +234,7 @@ const SECONDS_PER_ROUND = 2.8;
 onMounted(async () => {
   try {
     const status = await Algo.algod.status().do();
-    const rounds = Number(exchange.lastValid - BigInt(status.lastRound));
+    const rounds = Number(request.lastValid - BigInt(status.lastRound));
     if (rounds <= 0) {
       expiry.value = "This request has expired. Cancel and start again.";
       return;
@@ -248,13 +252,13 @@ onMounted(async () => {
 async function save() {
   error.value = "";
   if (!toFolder) {
-    Airgap.download(exchange);
+    download(request);
     downloaded.value = true;
     savedWhere.value = requestName;
     return;
   }
   try {
-    const saved = await Airgap.saveToFolder(exchange);
+    const saved = await saveToFolder(request);
     if (!saved) return;
     folder = saved;
     downloaded.value = true;
@@ -272,13 +276,13 @@ async function load() {
   try {
     if (folder) {
       loading.value = true;
-      const done = await Airgap.loadFromFolder(exchange, folder);
+      const done = await loadFromFolder(request, folder);
       loading.value = false;
       if (done) return;
     }
-    const text = await Airgap.pickFile();
+    const text = await pickFile();
     if (text === null) picker.value?.click();
-    else if (text !== undefined) Airgap.submit(exchange, text);
+    else if (text !== undefined) request.submit(text);
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
@@ -295,7 +299,7 @@ async function upload(event: Event) {
   if (!file) return;
   error.value = "";
   try {
-    Airgap.submit(exchange, await file.text());
+    request.submit(await file.text());
   } catch (err: any) {
     console.error(err);
     error.value = err.message;

@@ -31,11 +31,15 @@
 </template>
 
 <script setup lang="ts">
-// Shows a payload as an endless loop of QR codes (see utils/qrstream), for
-// the Lute Airgap phone app to scan. Drawn on a canvas: the extension's
-// content security policy blocks blob: images.
-import encodeQR from "qr";
-import { QrEncoder } from "@/utils/qrstream";
+// Shows a payload as an endless loop of QR codes, for the Lute Airgap phone
+// app to scan. Drawing and encoding are @galaxypay/lute-airgap's; this adds
+// the speed control, remembered with the other settings.
+import {
+  DEFAULT_QR_SPEED,
+  type QrLoop,
+  QR_SPEEDS,
+  showQrLoop,
+} from "@galaxypay/lute-airgap/qr-dom";
 import { set } from "@/dbLute";
 
 const props = withDefaults(
@@ -43,78 +47,51 @@ const props = withDefaults(
   { size: 280 }
 );
 
-/** Codes per second. Slower suits poor light and older phones. */
-const SPEEDS = [2, 4, 6, 8, 12];
-// The last speed chosen is remembered with the other settings.
+const SPEEDS = QR_SPEEDS;
 const store = useAppStore();
-const saved = SPEEDS.indexOf(store.airgapQrSpeed);
-const speed = ref(saved >= 0 ? saved : SPEEDS.length - 1);
+const saved = SPEEDS.findIndex((s) => s === store.airgapQrSpeed);
+const speed = ref(
+  saved >= 0 ? saved : SPEEDS.findIndex((s) => s === DEFAULT_QR_SPEED)
+);
 const canvas = ref<HTMLCanvasElement>();
 const blocks = ref(0);
 const error = ref("");
-let encoder: QrEncoder | undefined;
-let timer: ReturnType<typeof setInterval> | undefined;
-
-function draw(text: string) {
-  const el = canvas.value;
-  const ctx = el?.getContext("2d");
-  if (!el || !ctx) return;
-  const modules = encodeQR(text, "raw", { ecc: "low", border: 2 });
-  const px = Math.round(props.size * (window.devicePixelRatio || 1));
-  if (el.width !== px) el.width = el.height = px;
-  const cell = px / modules.length;
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, px, px);
-  ctx.fillStyle = "#000";
-  modules.forEach((row, y) =>
-    row.forEach((dark, x) => {
-      // Rounding outwards leaves no hairline gaps between neighboring modules.
-      if (dark)
-        ctx.fillRect(
-          Math.floor(x * cell),
-          Math.floor(y * cell),
-          Math.ceil(cell),
-          Math.ceil(cell)
-        );
-    })
-  );
-}
-
-function start() {
-  clearInterval(timer);
-  if (!encoder) return;
-  const enc = encoder;
-  draw(enc.next());
-  timer = setInterval(() => draw(enc.next()), 1000 / SPEEDS[speed.value]!);
-}
+let loop: QrLoop | undefined;
+let unmounted = false;
 
 watch(speed, (i) => {
-  start();
   const s = SPEEDS[i]!;
+  loop?.setSpeed(s);
   store.airgapQrSpeed = s;
   // Not remembered if this fails; the loop still runs at this speed.
   set("app", "airgapQrSpeed", s).catch(() => {});
 });
 
-watch(
-  () => props.payload,
-  async (payload) => {
-    clearInterval(timer);
-    error.value = "";
-    try {
-      encoder = await QrEncoder.create(payload);
-      blocks.value = encoder.blocks;
-      start();
-    } catch (err: any) {
-      console.error(err);
-      encoder = undefined;
-      error.value = err.message;
-    }
-  },
-  { immediate: true }
-);
+async function start(payload: Uint8Array) {
+  loop?.stop();
+  loop = undefined;
+  error.value = "";
+  if (!canvas.value) return;
+  try {
+    const next = await showQrLoop(canvas.value, payload, {
+      speed: SPEEDS[speed.value],
+      size: props.size,
+    });
+    if (unmounted) return next.stop();
+    loop = next;
+    blocks.value = next.blocks;
+  } catch (err: any) {
+    console.error(err);
+    error.value = err.message;
+  }
+}
 
-onBeforeUnmount(() => clearInterval(timer));
+onMounted(() => start(props.payload));
+watch(() => props.payload, start);
+onBeforeUnmount(() => {
+  unmounted = true;
+  loop?.stop();
+});
 </script>
 
 <style scoped>

@@ -20,6 +20,9 @@ importers:
       '@fontsource-variable/geist-mono':
         specifier: ^5.3.0
         version: 5.3.0
+      '@galaxypay/lute-airgap':
+        specifier: ^0.1.0
+        version: 0.1.0(algosdk@3.9.0)
       '@ledgerhq/hw-transport-webhid':
         specifier: ^6.36.0
         version: 6.36.0
@@ -937,6 +940,11 @@ packages:
 
   '@fontsource-variable/geist@5.3.0':
     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
+
+  '@galaxypay/lute-airgap@0.1.0':
+    resolution: {integrity: sha512-h8qN+sEwTcPutG/iyKRfSr3nLGf1h2Re+Xx4kOGBnvAwSbj96ee09PJMZ/drxjiXMyfwVHgFP9sUhFaKZyewNQ==}
+    peerDependencies:
+      algosdk: ^3.9.0
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -3166,6 +3174,10 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
+  qr@0.7.2:
+    resolution: {integrity: sha512-yovYRuacJBJkG9fWSwcB2bKZhr58c04DpOXguDU+rAAoJZdi6/J3DtlomkKqdd1MutIptIK+kigWmT7LKz8y7A==}
+    engines: {node: '>= 20.19.0'}
+
   qs@6.17.1:
     resolution: {integrity: sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==}
     engines: {node: '>=0.6'}
@@ -5040,6 +5052,11 @@ snapshots:
   '@fontsource-variable/geist-mono@5.3.0': {}
 
   '@fontsource-variable/geist@5.3.0': {}
+
+  '@galaxypay/lute-airgap@0.1.0(algosdk@3.9.0)':
+    dependencies:
+      algosdk: 3.9.0
+      qr: 0.7.2
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -7367,6 +7384,8 @@ snapshots:
   punycode@1.4.1: {}
 
   punycode@2.3.1: {}
+
+  qr@0.7.2: {}
 
   qs@6.17.1:
     dependencies:

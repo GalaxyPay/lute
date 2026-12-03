@@ -25,19 +25,12 @@
 </template>
 
 <script setup lang="ts">
-// Reads an animated QR loop (see utils/qrstream) from the webcam and emits
-// the file it carries, as bytes. What it emits is checked by the caller,
-// exactly as a file read from the stick would be.
-import { decodeQR } from "qr/decode.js";
-import { MAX_FILE_BYTES } from "@/utils/airgapFormat";
-import { QrDecoder } from "@/utils/qrstream";
+// Reads an animated QR loop from the webcam and emits the file it carries,
+// as bytes. Reading is @galaxypay/lute-airgap's; what this emits is checked
+// by the caller, exactly as a file read from the stick would be.
+import { type QrScan, scanQrLoop } from "@galaxypay/lute-airgap/qr-dom";
 
 const emit = defineEmits<{ payload: [bytes: Uint8Array] }>();
-
-/** Frames are scaled down to this width before decoding, to keep up. */
-const MAX_WIDTH = 960;
-/** Least time between two decodes, in milliseconds. */
-const INTERVAL = 50;
 
 const video = ref<HTMLVideoElement>();
 const running = ref(false);
@@ -56,108 +49,39 @@ const status = computed(() => {
   return "Point the camera at the code on the phone.";
 });
 
-let stream: MediaStream | undefined;
-let frame = 0;
-let last = 0;
-let done = false;
-const decoder = new QrDecoder(MAX_FILE_BYTES);
-const work = document.createElement("canvas");
+let scan: QrScan | undefined;
+let clearRetry: ReturnType<typeof setTimeout> | undefined;
 
-function cameraError(err: any): string {
-  switch (err?.name) {
-    case "NotAllowedError":
-    case "SecurityError":
-      return "Camera access was refused. Allow it in the browser's settings for this site, or use the USB stick instead.";
-    case "NotFoundError":
-    case "OverconstrainedError":
-      return "No camera was found. Use the USB stick instead.";
-    case "NotReadableError":
-      return "The camera is in use by another app. Close it and try again.";
-  }
-  return `The camera could not be started: ${err?.message ?? err}`;
-}
-
-async function startCamera() {
+onMounted(async () => {
+  const el = video.value!;
+  el.addEventListener("playing", () => (running.value = true));
+  scan = scanQrLoop(el, {
+    onProgress(p) {
+      known.value = p.known;
+      blocks.value = p.blocks;
+      foreign.value = p.foreign;
+      if (p.retry) {
+        // The codes read did not make a file; the scan has started over.
+        error.value = p.retry;
+        clearTimeout(clearRetry);
+        clearRetry = setTimeout(() => (error.value = ""), 4000);
+      }
+    },
+  });
   try {
-    if (!navigator.mediaDevices?.getUserMedia)
-      throw new DOMException("", "NotFoundError");
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: "environment",
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-    });
-    if (!video.value) return stop();
-    video.value.srcObject = stream;
-    await video.value.play();
-    running.value = true;
-    frame = requestAnimationFrame(tick);
-  } catch (err) {
-    console.error(err);
-    error.value = cameraError(err);
-    stop();
-  }
-}
-
-function stop() {
-  cancelAnimationFrame(frame);
-  stream?.getTracks().forEach((t) => t.stop());
-  stream = undefined;
-  running.value = false;
-}
-
-function tick(now: number) {
-  if (done) return;
-  frame = requestAnimationFrame(tick);
-  const v = video.value;
-  if (!v || now - last < INTERVAL || v.readyState < 2 || !v.videoWidth) return;
-  last = now;
-  const scale = Math.min(1, MAX_WIDTH / v.videoWidth);
-  const w = Math.round(v.videoWidth * scale);
-  const h = Math.round(v.videoHeight * scale);
-  if (work.width !== w || work.height !== h) {
-    work.width = w;
-    work.height = h;
-  }
-  const ctx = work.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return;
-  ctx.drawImage(v, 0, 0, w, h);
-  let text: string;
-  try {
-    text = decodeQR(ctx.getImageData(0, 0, w, h));
-  } catch {
-    return; // no code in this frame
-  }
-  const added = decoder.add(text);
-  foreign.value = added === "notOurs";
-  known.value = decoder.progress.known;
-  blocks.value = decoder.progress.blocks;
-  if (decoder.progress.complete) finish();
-}
-
-async function finish() {
-  done = true;
-  try {
-    const bytes = await decoder.payload();
-    stop();
-    emit("payload", bytes);
+    emit("payload", await scan.result);
   } catch (err: any) {
-    // The decoder has started over; keep scanning.
+    if (err?.name === "AbortError") return; // closed
+    console.error(err);
     error.value = err.message;
-    known.value = 0;
-    blocks.value = 0;
-    done = false;
-    frame = requestAnimationFrame(tick);
-    setTimeout(() => (error.value = ""), 4000);
+  } finally {
+    running.value = false;
   }
-}
+});
 
-onMounted(startCamera);
 onBeforeUnmount(() => {
-  done = true;
-  stop();
+  clearTimeout(clearRetry);
+  scan?.stop();
 });
 </script>
 

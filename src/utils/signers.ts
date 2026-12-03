@@ -1,6 +1,7 @@
 import LuteTxns from "@/classes/LuteTxns";
+import Airgap from "@/services/Airgap";
 import Signer, { SignContext } from "@/services/Signer";
-import type { LuteMsig, WalletTransaction } from "@/types";
+import type { AccountInfo, LuteMsig, WalletTransaction } from "@/types";
 import { selectDevice } from "@/utils";
 import { priceTxns } from "@/utils/simulateFees";
 import { findSigner } from "@/utils/findSigner";
@@ -9,6 +10,7 @@ import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
 import {
   appendSignRawMultisigSignature,
   createMultisigTransaction,
+  decodeSignedTransaction,
   signTransactionWithSigner,
   Transaction,
   type TransactionSigner,
@@ -71,47 +73,79 @@ export async function signer(
   try {
     const store = useAppStore();
     const signedTxns: Uint8Array[] = [];
+    // Resolve every signer first, so a request that cannot be signed fails
+    // before anything is, and the airgapped ones can travel in one file.
+    const signerOf = new Map<number, AccountInfo>();
     for (const [idx, txn] of txnGroup.entries()) {
-      if (!indexesToSign || indexesToSign.includes(idx)) {
-        const acct = findSigner(txn, authAddrs?.[idx], msig, store);
-        const addr = acct.addr;
-        let sig: Uint8Array;
-        if (acct.isFalcon25) {
-          const f25 = await Signer.falconSigner(acct, ctx);
-          const stxn = await signTransactionWithSigner(txn, f25.txnSigner);
-          signedTxns.push(stxn.blob);
-          continue;
-        } else if (acct.slot != null && !acct.seedId) {
-          if (!transport) {
-            await store.getDevices();
-            const t = store.device.transport;
-            if (!t) throw Error("This browser does not support Ledger");
-            const hidOrUsb = t === "hid" ? TransportWebHID : TransportWebUSB;
-            const firstDevice = store.device.list[0] as HIDDevice & USBDevice;
-            if (firstDevice && !store.ledgerSelect) {
-              transport = await hidOrUsb.open(firstDevice);
-            } else {
-              store.device.showSelector = true;
-              const device = await selectDevice();
-              store.device.showSelector = false;
-              transport = await hidOrUsb.open(device);
-            }
+      if (!indexesToSign || indexesToSign.includes(idx))
+        signerOf.set(idx, findSigner(txn, authAddrs?.[idx], msig, store));
+    }
+    const offline = new Map<number, string>();
+    for (const [idx, acct] of signerOf) {
+      if (!acct.airgap) continue;
+      if (msig?.bypass && acct.airgap === "falcon25")
+        throw Error("A Falcon key cannot sign for a multi-sig");
+      offline.set(idx, signerAddrOf(acct, msig));
+    }
+    const signed = new Map<number, Uint8Array>();
+    // Local keys sign first: a wrong password or a Ledger refusal must not
+    // cost the user a finished trip to the airgapped device.
+    for (const [idx, acct] of signerOf) {
+      if (acct.airgap) continue;
+      const txn = txnGroup[idx]!;
+      let sig: Uint8Array;
+      if (acct.isFalcon25) {
+        const f25 = await Signer.falconSigner(acct, ctx);
+        const stxn = await signTransactionWithSigner(txn, f25.txnSigner);
+        signed.set(idx, stxn.blob);
+        continue;
+      } else if (acct.slot != null && !acct.seedId) {
+        if (!transport) {
+          await store.getDevices();
+          const t = store.device.transport;
+          if (!t) throw Error("This browser does not support Ledger");
+          const hidOrUsb = t === "hid" ? TransportWebHID : TransportWebUSB;
+          const firstDevice = store.device.list[0] as HIDDevice & USBDevice;
+          if (firstDevice && !store.ledgerSelect) {
+            transport = await hidOrUsb.open(firstDevice);
+          } else {
+            store.device.showSelector = true;
+            const device = await selectDevice();
+            store.device.showSelector = false;
+            transport = await hidOrUsb.open(device);
           }
-          if (!algoApp) algoApp = new AlgorandApp(transport);
-          sig = await ledgerSign(txn, algoApp, acct.slot);
-        } else {
-          sig = await Signer.signTxn(acct, txn, ctx);
         }
-        let signedTxn: Uint8Array;
-        if (msig?.bypass) {
-          signedTxn = attachMsigSig(msig, txn, sig);
-        } else {
-          signedTxn = txn.attachSignature(addr, sig);
+        if (!algoApp) algoApp = new AlgorandApp(transport);
+        sig = await ledgerSign(txn, algoApp, acct.slot);
+      } else {
+        sig = await Signer.signTxn(acct, txn, ctx);
+      }
+      signed.set(
+        idx,
+        msig?.bypass
+          ? attachMsigSig(msig, txn, sig)
+          : txn.attachSignature(acct.addr, sig)
+      );
+    }
+    // The Ledger is not held open through the trip to the device.
+    await transport?.close();
+    transport = undefined;
+    if (offline.size) {
+      // The device is shown the whole group, including what it does not sign.
+      const airgap = await Airgap.signTxns(txnGroup, offline);
+      for (const idx of offline.keys()) {
+        const blob = airgap.get(idx);
+        if (!blob) throw Error("The airgapped device left a txn unsigned");
+        if (!msig?.bypass) {
+          signed.set(idx, blob);
+          continue;
         }
-        signedTxns.push(signedTxn);
+        const sig = decodeSignedTransaction(blob).sig;
+        if (!sig) throw Error("The airgapped device returned no signature");
+        signed.set(idx, attachMsigSig(msig, txnGroup[idx]!, sig));
       }
     }
-    await transport?.close();
+    for (const idx of signerOf.keys()) signedTxns.push(signed.get(idx)!);
     return signedTxns;
   } catch (err) {
     await transport?.close();
@@ -119,6 +153,17 @@ export async function signer(
   } finally {
     ctx.dispose();
   }
+}
+
+/**
+ * The address whose key signs. A rekey row is listed under the rekeyed
+ * account's address, but it is its authorizer's key that the device holds.
+ */
+function signerAddrOf(acct: AccountInfo, msig?: LuteMsig) {
+  if (msig?.bypass) return String(msig.signerAddr);
+  if (acct.subType === "rekey")
+    return acct.info?.authAddr?.toString() ?? acct.addr;
+  return acct.addr;
 }
 
 function attachMsigSig(msig: LuteMsig, txn: Transaction, sig: Uint8Array) {

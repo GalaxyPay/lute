@@ -4,6 +4,8 @@ import { networks } from "@/data";
 import { del, readCache, set } from "@/dbLute";
 import { secretStatus } from "@/services/accountSecret";
 import { readTheme, saveTheme, THEME_KEY } from "@/services/themePref";
+import type { SigningRequest } from "@galaxypay/lute-airgap/session";
+import type { Raw } from "vue";
 import type {
   AccountHD,
   AccountInfo,
@@ -39,6 +41,10 @@ const SETTINGS = {
   hideBalances: false,
   autoLockMinutes: 0,
   swapSlippage: 1,
+  // Airgap signing: QR codes per second, and the last way chosen to carry
+  // the request to the signing device.
+  airgapQrSpeed: 12,
+  airgapVia: "stick" as "stick" | "phone",
 };
 
 const hotWalletSupport = crypto.subtle
@@ -95,6 +101,8 @@ export const useAppStore = defineStore("app", {
     hideBalances: false,
     autoLockMinutes: 0,
     swapSlippage: 1,
+    airgapQrSpeed: SETTINGS.airgapQrSpeed,
+    airgapVia: SETTINGS.airgapVia,
     unlocked: false,
     tinyman: undefined as TinyAsset[] | undefined,
     sandboxRouter: undefined as number | undefined,
@@ -104,6 +112,8 @@ export const useAppStore = defineStore("app", {
     favoriteAssets: {} as Record<string, number[]>,
     signingData: false,
     luteTxns: undefined as LuteTxns | undefined,
+    // Set while a request is out for signing on an airgapped device.
+    airgap: undefined as Raw<SigningRequest> | undefined,
     fallback: false,
     device: {
       transport: (navigator.hid ? "hid" : navigator.usb ? "usb" : undefined) as
@@ -123,14 +133,18 @@ export const useAppStore = defineStore("app", {
         .forEach((a) => {
           function getCanSign(acct: LuteAccount) {
             const secret = secretStatus(acct, state);
-            const isFalcon25 =
-              state.falcon25Seeds.some((s) => s.id === acct.addr) ||
-              state.keystore.some((k) => k.id === `falcon25:${acct.addr}`);
+            // An airgapped account signs with its own key type, held elsewhere.
+            const isFalcon25 = acct.airgap
+              ? acct.airgap === "falcon25"
+              : state.falcon25Seeds.some((s) => s.id === acct.addr) ||
+                state.keystore.some((k) => k.id === `falcon25:${acct.addr}`);
             const isHot =
+              !acct.airgap &&
               !isFalcon25 &&
               (state.keys.includes(acct.addr) ||
                 state.keystore.some((k) => k.id === `algo25:${acct.addr}`));
-            const canSign = isHot || isFalcon25 || acct.slot != null;
+            const canSign =
+              isHot || isFalcon25 || acct.slot != null || !!acct.airgap;
             return { info, isHot, isFalcon25, canSign, secret };
           }
           const info = this.info.find((i) => i.address === a.addr);
@@ -169,6 +183,7 @@ export const useAppStore = defineStore("app", {
                   canSign,
                   secret,
                   subType: "rekey",
+                  airgap: a.airgap,
                   info: i,
                   globalIdx,
                   ns: this.nsObj[i.address],
