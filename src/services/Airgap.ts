@@ -4,6 +4,7 @@
  * lookup, puts the open request in the store for AirgapExchange to show,
  * and turns the device's accounts into Lute accounts.
  */
+import HdWallet from "@/services/HdWallet";
 import type { LuteAccount } from "@/types";
 import { getAssetInfo } from "@/utils/assetInfo";
 import {
@@ -88,9 +89,77 @@ function toLuteAccount(a: AirgapAccount): LuteAccount {
   const acct: LuteAccount = { addr: a.addr, airgap: a.type };
   if (a.name) acct.name = a.name;
   if (a.falconPk) acct.falconPk = a.falconPk;
+  if (a.type === "xhd")
+    acct.airgapPath = { account: a.account!, index: a.index! };
   return acct;
 }
 
-const Airgap = { signTxns, cancel, readAccounts, toLuteAccount };
+/** A plain watch entry can be turned into an Airgap account; others stay. */
+function isWatch(a: LuteAccount) {
+  return !a.airgap && !a.appId && !a.seedId && a.slot == null && !a.xpub;
+}
+
+/**
+ * Of `addrs`, those an import must skip: already here with a signing key
+ * (Algo25, Falcon25, Ledger, one of Lute's own HD addresses), as a multi-sig,
+ * or as an Airgap account. A plain watch entry is not skipped. Keys are read
+ * from the key stores, not acctInfo, which leaves out hot accounts while the
+ * hot wallet is off and accounts limited to another network.
+ */
+async function alreadyInWallet(addrs: string[]): Promise<Set<string>> {
+  const store = useAppStore();
+  const holdsKey = (addr: string) =>
+    store.keys.includes(addr) ||
+    store.falcon25Seeds.some((s) => s.id === addr) ||
+    store.keystore.some(
+      (k) => k.id === `algo25:${addr}` || k.id === `falcon25:${addr}`
+    );
+  // Lute's HD addresses past the first have no entry in store.accounts.
+  // Derived publicly from the stored xpub, as refresh() does; no secret.
+  const siblings = new Set<string>();
+  await Promise.all(
+    store.accounts
+      .filter((a) => a.xpub && a.idxs?.length)
+      .flatMap((a) =>
+        a.idxs!.map(async (i) =>
+          siblings.add(await HdWallet.deriveAddr(a.xpub!, i))
+        )
+      )
+  );
+  return new Set(
+    addrs.filter((addr) => {
+      if (siblings.has(addr)) return true;
+      const current = store.accounts.find((c) => c.addr === addr);
+      return !!current && (!isWatch(current) || holdsKey(addr));
+    })
+  );
+}
+
+/** How the import list names a key type on the stick. */
+export function airgapTypeLabel(type: AirgapAccount["type"]) {
+  if (type === "falcon25") return "Falcon25";
+  if (type === "xhd") return "HD";
+  return "Algo25";
+}
+
+/**
+ * An xhd account's path, written as Lute writes its own HD paths so the two
+ * can be matched; undefined for any other account.
+ */
+export function airgapHdPath(a: {
+  airgap?: string;
+  airgapPath?: { account: number; index: number };
+}) {
+  if (a.airgap !== "xhd" || !a.airgapPath) return undefined;
+  return `44'/283'/${a.airgapPath.account}'/0/${a.airgapPath.index}`;
+}
+
+const Airgap = {
+  signTxns,
+  cancel,
+  readAccounts,
+  toLuteAccount,
+  alreadyInWallet,
+};
 
 export default Airgap;

@@ -242,9 +242,16 @@ export interface LuteAccount {
   falconPk?: string;
   /**
    * Set when the key lives on a Lute Airgap stick: Lute holds no secret and
-   * signs by exchanging files. Names the key type on the stick.
+   * signs by exchanging files. Names the key type on the stick: xhd is an
+   * Ed25519 HD-wallet key and signs exactly as algo25 does.
    */
-  airgap?: "falcon25" | "algo25";
+  airgap?: "falcon25" | "algo25" | "xhd";
+  /**
+   * For an xhd Airgap account, where its key lies under the device's phrase:
+   * m/44'/283'/account'/0/index. Shown to the user only. Deliberately not
+   * slot/seedId/xpub/idxs, which make Lute sign with a Ledger or its own seed.
+   */
+  airgapPath?: { account: number; index: number };
 }
 
 /**

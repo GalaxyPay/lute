@@ -21,8 +21,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@galaxypay/lute-airgap':
-        specifier: ^0.1.0
-        version: 0.1.0(algosdk@3.9.0)
+        specifier: ^0.2.0
+        version: 0.2.0(algosdk@3.9.0)
       '@ledgerhq/hw-transport-webhid':
         specifier: ^6.36.0
         version: 6.36.0
@@ -941,8 +941,8 @@ packages:
   '@fontsource-variable/geist@5.3.0':
     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
 
-  '@galaxypay/lute-airgap@0.1.0':
-    resolution: {integrity: sha512-h8qN+sEwTcPutG/iyKRfSr3nLGf1h2Re+Xx4kOGBnvAwSbj96ee09PJMZ/drxjiXMyfwVHgFP9sUhFaKZyewNQ==}
+  '@galaxypay/lute-airgap@0.2.0':
+    resolution: {integrity: sha512-I/Uuc1ROHTLwuqQLbycAfX7RYgQW7lrqCkp2TnBgjgylLl9eNPsoEl71y30uERyq+vFFVXLuVVIMgXQvZIn0FA==}
     peerDependencies:
       algosdk: ^3.9.0
 
@@ -5053,7 +5053,7 @@ snapshots:
 
   '@fontsource-variable/geist@5.3.0': {}
 
-  '@galaxypay/lute-airgap@0.1.0(algosdk@3.9.0)':
+  '@galaxypay/lute-airgap@0.2.0(algosdk@3.9.0)':
     dependencies:
       algosdk: 3.9.0
       qr: 0.7.2

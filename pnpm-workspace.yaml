@@ -4,4 +4,4 @@ allowBuilds:
   esbuild: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
-  - "@galaxypay/lute-airgap@0.1.0"
+  - "@galaxypay/lute-airgap"

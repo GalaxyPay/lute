@@ -187,6 +187,25 @@ describe("SIWA falcon-1024-det", () => {
     expect(ld.signerError?.message).toMatch(/has no signing key in Lute$/);
   });
 
+  // Data signing for Airgap accounts comes later, on both sides.
+  it.each(["algo25", "xhd"] as const)(
+    "refuses to sign data for an Airgap %s account",
+    async (type) => {
+      const { LuteData, env, fx } = await setup();
+      const row = (env.store as any).acctInfo.find(
+        (a: any) => a.addr === fx.hotAddr
+      );
+      Object.assign(row, { airgap: type, secret: "airgap", isHot: false });
+      if (type === "xhd") row.airgapPath = { account: 0, index: 0 };
+      const signer = Address.fromString(fx.hotAddr).publicKey;
+      const { ld } = await request(LuteData, fx.hotAddr, "ed25519", signer);
+      expect(ld.signerError?.message).toMatch(/is an Airgap account/);
+      await ld.sign(PASS);
+      expect(posted[0]).toMatchObject({ action: "error", code: 4603 });
+      expect(posted[0].signerResponse).toBeUndefined();
+    }
+  );
+
   it("still signs ed25519 requests", async () => {
     const { LuteData, fx } = await setup();
     const signer = Address.fromString(fx.hotAddr).publicKey;

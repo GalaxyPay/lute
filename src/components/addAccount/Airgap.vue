@@ -50,7 +50,10 @@
           <v-list-item-title>
             {{ a.name || formatAddr(a.addr) }}
             <span class="tag ml-1">
-              {{ a.type === "falcon25" ? "Falcon25" : "Algo25" }}
+              {{ airgapTypeLabel(a.type) }}
+            </span>
+            <span v-if="a.type === 'xhd'" class="airgap-path font-mono ml-1">
+              {{ airgapHdPath(toLuteAccount(a)) }}
             </span>
           </v-list-item-title>
           <v-list-item-subtitle class="font-mono airgap-addr">
@@ -105,7 +108,11 @@
 import QrScan from "@/components/airgap/QrScan.vue";
 import { set } from "@/dbLute";
 import { mdiQrcodeScan } from "@mdi/js";
-import Airgap, { AIRGAP_DOCS_URL } from "@/services/Airgap";
+import Airgap, {
+  AIRGAP_DOCS_URL,
+  airgapHdPath,
+  airgapTypeLabel,
+} from "@/services/Airgap";
 import type { LuteAccount } from "@/types";
 import { deepClone, formatAddr } from "@/utils";
 import {
@@ -129,26 +136,7 @@ const count = computed(
   () => found.value?.filter((a) => a.selected && !a.exists).length ?? 0
 );
 
-/** A plain watch entry can be turned into an Airgap account; others stay. */
-function isWatch(a: LuteAccount) {
-  return !a.airgap && !a.appId && !a.seedId && a.slot == null && !a.xpub;
-}
-
-/**
- * Whether Lute holds a key for `addr`. Read from the key stores, not
- * acctInfo, which leaves out hot accounts while the hot wallet is off and
- * accounts limited to another network.
- */
-function holdsKey(addr: string) {
-  return (
-    store.keys.includes(addr) ||
-    store.falcon25Seeds.some((s) => s.id === addr) ||
-    store.keystore.some(
-      (k) => k.id === `algo25:${addr}` || k.id === `falcon25:${addr}`
-    )
-  );
-}
-
+const toLuteAccount = Airgap.toLuteAccount;
 const scanning = ref(false);
 
 function startScan() {
@@ -158,11 +146,11 @@ function startScan() {
 
 // The phone's code carries the accounts file, checked exactly as the file
 // from the stick would be.
-function scanned(bytes: Uint8Array) {
+async function scanned(bytes: Uint8Array) {
   scanning.value = false;
   error.value = "";
   try {
-    useText(bytes);
+    await useText(bytes);
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
@@ -177,7 +165,7 @@ async function upload(event: Event) {
   error.value = "";
   scanning.value = false;
   try {
-    useText(await file.text());
+    await useText(await file.text());
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
@@ -185,12 +173,12 @@ async function upload(event: Event) {
 }
 
 /** Lists the accounts an accounts file holds, from the stick or the phone. */
-function useText(contents: string | Uint8Array) {
+async function useText(contents: string | Uint8Array) {
   const accounts = Airgap.readAccounts(contents);
   if (!accounts.length) throw Error("That file lists no accounts");
+  const existing = await Airgap.alreadyInWallet(accounts.map((a) => a.addr));
   found.value = accounts.map((a) => {
-    const current = store.accounts.find((c) => c.addr === a.addr);
-    const exists = !!current && (!isWatch(current) || holdsKey(a.addr));
+    const exists = existing.has(a.addr);
     return { ...a, selected: !exists, exists };
   });
 }
@@ -239,6 +227,10 @@ async function add() {
 }
 .airgap-item {
   padding-inline: 4px !important;
+}
+.airgap-path {
+  font-size: 11px;
+  opacity: 0.7;
 }
 .airgap-addr {
   font-size: 11px;

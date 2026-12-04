@@ -3,8 +3,8 @@
 // The file format, its checks and the transports are tested in
 // @galaxypay/lute-airgap; this covers how Lute uses them.
 import { secretKind, secretStatus } from "@/services/accountSecret";
-import Airgap from "@/services/Airgap";
-import type { AccountInfo } from "@/types";
+import Airgap, { airgapHdPath, airgapTypeLabel } from "@/services/Airgap";
+import type { AccountInfo, LuteAccount } from "@/types";
 import {
   addSignatures,
   buildAccountsFile,
@@ -12,8 +12,10 @@ import {
   serialize,
 } from "@galaxypay/lute-airgap/format";
 import type { SigningRequest } from "@galaxypay/lute-airgap/session";
+import { accountLabel } from "@/utils/accountLabel";
 import { signer } from "@/utils/signers";
 import {
+  Address,
   addressFromPQKey,
   addressWithSignersFromRawFalcon1024Signer,
   assignGroupID,
@@ -22,6 +24,13 @@ import {
   generateAccount,
   makePaymentTxnWithSuggestedParamsFromObject,
 } from "algosdk";
+import {
+  BIP32DerivationType,
+  fromSeed,
+  harden,
+  KeyContext,
+  XHDWalletAPI,
+} from "@algorandfoundation/xhd-wallet-api";
 import { generateKey, signCompressed } from "falcon-1024";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testStore } from "./stubs/store";
@@ -36,7 +45,7 @@ vi.mock("@/utils/assetInfo", () => ({ getAssetInfo: vi.fn() }));
 const store = testStore as typeof testStore & {
   airgap?: SigningRequest;
   acctInfo: AccountInfo[];
-  accounts: unknown[];
+  accounts: LuteAccount[];
   info: unknown[];
   networkName: string;
 };
@@ -48,6 +57,10 @@ const falconAddr = addressFromPQKey(
 ).address.toString();
 const local = generateAccount();
 const localAddr = local.addr.toString();
+// An Ed25519 key on the device, for an algo25 or an xhd account alike: Lute
+// sees only the address and the signature.
+const ed = generateAccount();
+const edAddr = ed.addr.toString();
 const empty = { keys: [], seeds: [], falcon25Seeds: [], keystore: [] };
 
 function pay(sender: string, amount: number) {
@@ -72,6 +85,7 @@ async function deviceSigns(request: SigningRequest) {
   const { items, file } = parseTxnsFile(request.text);
   const stxns = await Promise.all(
     items.map(async (item) => {
+      if (item.signer === edAddr) return item.txn.signTxn(ed.sk);
       if (item.signer !== falconAddr) return null;
       const s = addressWithSignersFromRawFalcon1024Signer(
         {
@@ -95,7 +109,32 @@ async function nextRequest() {
 
 afterEach(() => {
   store.airgap = undefined;
+  Object.assign(store, { accounts: [], keys: [], keystore: [] });
 });
+
+/** A BIP-39 HD wallet, as both Lute and the device derive it. */
+async function hdWallet(seed: Uint8Array) {
+  const api = new XHDWalletAPI();
+  const root = fromSeed(seed);
+  // Lute stores account 0's xpub; the device signs at m/44'/283'/0'/0/index.
+  const xpub = (
+    await api.deriveKey(
+      root,
+      [harden(44), harden(283), harden(0), 0],
+      false,
+      BIP32DerivationType.Peikert
+    )
+  ).toBase64();
+  const addrAt = async (index: number) =>
+    new Address(
+      await api.keyGen(root, KeyContext.Address, 0, index)
+    ).toString();
+  return { xpub, addrAt };
+}
+
+function xhdEntry(addr: string, account: number, index: number) {
+  return { addr, type: "xhd" as const, name: "HD", account, index };
+}
 
 describe("Airgap accounts", () => {
   it("are their own secret status and hold nothing local", () => {
@@ -122,6 +161,87 @@ describe("Airgap accounts", () => {
     expect(() =>
       Airgap.readAccounts(serialize(buildAccountsFile([swapped])))
     ).toThrow(/does not match its public key/);
+  });
+});
+
+describe("Airgap xhd accounts", () => {
+  it("are read with their path and become device-signed Airgap accounts", () => {
+    const file = serialize(buildAccountsFile([xhdEntry(edAddr, 2, 7)]));
+    const [a] = Airgap.readAccounts(file);
+    expect(a).toMatchObject({ type: "xhd", account: 2, index: 7 });
+    const acct = Airgap.toLuteAccount(a!);
+    expect(acct).toEqual({
+      addr: edAddr,
+      airgap: "xhd",
+      name: "HD",
+      airgapPath: { account: 2, index: 7 },
+    });
+    // Nothing that sends Lute to a Ledger or its own seed.
+    for (const k of ["slot", "seedId", "xpub", "idxs", "falconPk"])
+      expect(acct).not.toHaveProperty(k);
+    expect(secretStatus(acct, empty)).toBe("airgap");
+    expect(secretKind(acct, empty)).toBeUndefined();
+  });
+
+  it("refuses an xhd entry without its path", () => {
+    const bad = { addr: edAddr, type: "xhd" as const, account: 0 } as any;
+    const file = JSON.stringify({ ...buildAccountsFile([]), accounts: [bad] });
+    expect(() => Airgap.readAccounts(file)).toThrow(/index/);
+  });
+
+  it("are labelled HD with Lute's path notation, apart from Lute's own HD", () => {
+    expect(airgapTypeLabel("xhd")).toBe("HD");
+    expect(airgapTypeLabel("algo25")).toBe("Algo25");
+    expect(airgapTypeLabel("falcon25")).toBe("Falcon25");
+    const acct = Airgap.toLuteAccount(xhdEntry(edAddr, 0, 3));
+    expect(airgapHdPath(acct)).toBe("44'/283'/0'/0/3");
+    expect(
+      airgapHdPath(Airgap.toLuteAccount({ addr: edAddr, type: "algo25" }))
+    ).toBeUndefined();
+
+    expect(accountLabel({ ...acct, isFalcon25: false, isHot: false })).toBe(
+      "Airgap HD"
+    );
+    expect(accountLabel({ addr: edAddr, airgap: "algo25" })).toBe("Airgap");
+    // Lute's own HD account, whose seed Lute holds.
+    expect(accountLabel({ addr: edAddr, seedId: 1, slot: 0 })).toBe("HD");
+  });
+
+  it("is a duplicate if Lute already has the address, its own HD ones included", async () => {
+    const hd = await hdWallet(new Uint8Array(64).fill(9));
+    const [hd0, hd1, hd5] = await Promise.all([0, 1, 5].map(hd.addrAt));
+    const hot = generateAccount().addr.toString();
+    const watched = generateAccount().addr.toString();
+    const watchedHot = generateAccount().addr.toString();
+    const fresh = generateAccount().addr.toString();
+    Object.assign(store, {
+      accounts: [
+        { addr: hd0!, seedId: 1, slot: 0, xpub: hd.xpub, idxs: [1] },
+        { addr: hot },
+        { addr: watched },
+        { addr: watchedHot },
+        { addr: edAddr, airgap: "algo25" },
+      ],
+      keys: [],
+      keystore: [
+        { id: `algo25:${hot}` },
+        { id: `algo25:${watchedHot}` },
+      ] as any,
+    });
+    const existing = await Airgap.alreadyInWallet([
+      hd0!,
+      hd1!,
+      hd5!,
+      hot,
+      watched,
+      watchedHot,
+      edAddr,
+      fresh,
+    ]);
+    // hd5 is not one of Lute's opened indexes, so Lute has no account for it.
+    expect([...existing].sort()).toEqual(
+      [hd0!, hd1!, hot, watchedHot, edAddr].sort()
+    );
   });
 });
 
@@ -187,7 +307,50 @@ describe("Airgap signing", () => {
     ).toBe(falconAddr);
   });
 
+  it.each([
+    ["algo25", undefined],
+    ["xhd", { account: 0, index: 4 }],
+  ] as const)(
+    "sends a %s account's txn to the device and takes back its Ed25519 signature",
+    async (type, airgapPath) => {
+      const row = {
+        addr: edAddr,
+        airgap: type,
+        ...(airgapPath && { airgapPath }),
+        isFalcon25: false,
+        isHot: false,
+        canSign: true,
+        secret: "airgap",
+      } as AccountInfo;
+      Object.assign(store, {
+        acctInfo: [row],
+        accounts: [row],
+        info: [],
+        networkName: "TestNet",
+      });
+      const txn = pay(edAddr, 5);
+      const pending = signer([txn]);
+      const request = await nextRequest();
+      // The same request for either type: a plain Ed25519 signer.
+      expect(request.file.txns.map((t) => t.signer)).toEqual([edAddr]);
+      request.submit(await deviceSigns(request));
+      const [blob] = await pending;
+      const stxn = decodeSignedTransaction(blob!);
+      expect(stxn.txn.txID()).toBe(txn.txID());
+      expect(stxn.pqsig).toBeUndefined();
+      expect(blob).toEqual(txn.signTxn(ed.sk));
+    }
+  );
+
   it("refuses a Falcon multi-sig member before sending anything out", async () => {
+    const row = {
+      addr: falconAddr,
+      airgap: "falcon25",
+      isFalcon25: true,
+      canSign: true,
+      secret: "airgap",
+    } as AccountInfo;
+    Object.assign(store, { acctInfo: [row], accounts: [row], info: [] });
     const msig = { bypass: true, signerAddr: falconAddr } as any;
     await expect(
       signer([pay(localAddr, 5)], undefined, undefined, undefined, msig)

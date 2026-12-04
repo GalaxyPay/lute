@@ -197,6 +197,7 @@
 </template>
 
 <script lang="ts" setup>
+import { airgapHdPath } from "@/services/Airgap";
 import Algo from "@/services/Algo";
 import { algoValue, formatAlgoValue } from "@/services/Prices";
 import { swapSupported } from "@/services/Swap";
@@ -260,11 +261,13 @@ const amountChars = computed(
 );
 // Nickname first, then the NFD/EnVoi name, as on the accounts list.
 const acctName = computed(() => acct.value?.name || acct.value?.ns?.name);
-const hdPath = computed(() =>
-  acct.value?.info?.addrIdx != null || acct.value?.xpub
+const hdPath = computed(() => {
+  // An Airgap HD account's path is the device's, not one of Lute's seeds.
+  if (acct.value?.airgap) return airgapHdPath(acct.value);
+  return acct.value?.info?.addrIdx != null || acct.value?.xpub
     ? `44'/283'/${acct.value.slot}'/0/${acct.value.info?.addrIdx || 0}`
-    : undefined
-);
+    : undefined;
+});
 const showRekeyTip = ref(false);
 
 // HD and rekeyed sub-accounts have no saved entry to hold a nickname.
