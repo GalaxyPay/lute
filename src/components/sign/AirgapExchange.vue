@@ -1,7 +1,8 @@
 <template>
   <div class="ext-page airgap">
     <div class="airgap-title">Sign on your airgapped device</div>
-    <div class="airgap-via">
+    <!-- Chosen before the trip starts; changing it starts over. -->
+    <div v-if="step === 1" class="airgap-via">
       <v-btn-toggle
         v-model="via"
         mandatory
@@ -17,65 +18,52 @@
         <v-btn value="phone" :prepend-icon="mdiCellphone" text="Phone" />
       </v-btn-toggle>
     </div>
-    <div v-if="via === 'phone'" class="airgap-body">
-      <div class="airgap-step">
-        <div class="airgap-num">1</div>
-        <div class="airgap-text">
+    <div class="airgap-steps">
+      <template v-for="(label, i) in labels" :key="label">
+        <div v-if="i" class="airgap-line" :class="{ done: i < step }" />
+        <div
+          class="airgap-num"
+          :class="{ active: i + 1 === step, done: i + 1 < step }"
+          :title="label"
+        >
+          <v-icon v-if="i + 1 < step" :icon="mdiCheck" size="14" />
+          <template v-else>{{ i + 1 }}</template>
+        </div>
+      </template>
+    </div>
+    <div class="airgap-body">
+      <div class="airgap-heading">
+        Step {{ step }} of {{ labels.length }}: {{ labels[step - 1] }}
+      </div>
+
+      <template v-if="via === 'phone'">
+        <template v-if="step === 1">
           <div>
             On the phone, open <b>Lute Airgap</b>, choose <b>Sign</b>, and point
             it at this code until it has read it.
           </div>
-          <!-- Hidden while scanning, so the camera reads only the phone. -->
-          <v-btn
-            v-if="scanning"
-            class="mt-2 px-0"
-            variant="text"
-            density="compact"
-            text="Show this code again"
-            @click="scanning = false"
-          />
-          <qr-loop v-else class="mt-3" :payload="request.bytes" />
-        </div>
-      </div>
-      <div class="airgap-step">
-        <div class="airgap-num">2</div>
-        <div class="airgap-text">
+          <qr-loop :payload="request.bytes" />
+        </template>
+        <div v-else-if="step === 2">
           Check every detail on the phone: it is the screen to trust. Then slide
-          to sign.
+          to sign. The phone then shows its own code.
         </div>
-      </div>
-      <div class="airgap-step">
-        <div class="airgap-num">3</div>
-        <div class="airgap-text">
-          <div>
-            The phone then shows its own code. Click
-            <b>Scan signed code</b> and hold the phone up to this computer's
-            camera.
+        <template v-else>
+          <div>Hold the phone's code up to this computer's camera.</div>
+          <qr-scan v-if="scanning" @payload="scanned" />
+          <div v-else>
+            <v-btn
+              variant="flat"
+              :prepend-icon="mdiQrcodeScan"
+              text="Scan again"
+              @click="startScan()"
+            />
           </div>
-          <qr-scan v-if="scanning" class="mt-3" @payload="scanned" />
-          <v-btn
-            v-else
-            class="mt-3"
-            variant="flat"
-            :prepend-icon="mdiQrcodeScan"
-            text="Scan signed code"
-            @click="startScan()"
-          />
-        </div>
-      </div>
-      <v-alert
-        v-if="error"
-        type="error"
-        variant="tonal"
-        density="compact"
-        :text="error"
-      />
-      <div v-if="expiry" class="airgap-expiry">{{ expiry }}</div>
-    </div>
-    <div v-else class="airgap-body">
-      <div class="airgap-step">
-        <div class="airgap-num">1</div>
-        <div class="airgap-text">
+        </template>
+      </template>
+
+      <template v-else>
+        <template v-if="step === 1">
           <div v-if="toFolder">
             Plug in your transfer USB stick, click
             <b>Save request</b> and choose the
@@ -92,42 +80,38 @@
             <span class="font-mono">{{ BRAVE_FLAG }}</span> and restart the
             browser.
           </div>
-          <v-btn
-            class="mt-3"
-            variant="flat"
-            :prepend-icon="mdiDownload"
-            :text="toFolder ? 'Save request' : 'Download request'"
-            @click="save()"
-          />
-          <div v-if="downloaded" class="airgap-file font-mono">
-            {{ savedWhere }}
+          <div>
+            <v-btn
+              :variant="downloaded ? 'outlined' : 'flat'"
+              :prepend-icon="mdiDownload"
+              :text="toFolder ? 'Save request' : 'Download request'"
+              @click="save()"
+            />
+            <div v-if="downloaded" class="airgap-file font-mono">
+              {{ savedWhere }}
+            </div>
           </div>
-        </div>
-      </div>
-      <div class="airgap-step">
-        <div class="airgap-num">2</div>
-        <div class="airgap-text">
+        </template>
+        <div v-else-if="step === 2">
           Start the computer from your Lute Airgap stick, plug in the transfer
           stick and choose <b>Sign transactions</b>. Check every detail on that
           screen: it is the one to trust.
         </div>
-      </div>
-      <div class="airgap-step">
-        <div class="airgap-num">3</div>
-        <div class="airgap-text">
+        <template v-else>
           <div>
             Bring the transfer stick back, plug it in and click
             <b>Load signed file</b>. The device renamed the request to
             <span class="font-mono">{{ signedName }}</span>.
           </div>
-          <v-btn
-            class="mt-3"
-            :variant="downloaded ? 'flat' : 'outlined'"
-            :prepend-icon="mdiUpload"
-            :loading="loading"
-            text="Load signed file"
-            @click="load()"
-          />
+          <div>
+            <v-btn
+              variant="flat"
+              :prepend-icon="mdiUpload"
+              :loading="loading"
+              text="Load signed file"
+              @click="load()"
+            />
+          </div>
           <input
             ref="picker"
             type="file"
@@ -135,8 +119,9 @@
             hidden
             @change="upload"
           />
-        </div>
-      </div>
+        </template>
+      </template>
+
       <v-alert
         v-if="error"
         type="error"
@@ -148,11 +133,26 @@
     </div>
     <div class="ext-footer">
       <v-btn
-        block
         size="large"
-        variant="outlined"
+        variant="text"
         text="Cancel"
         @click="Airgap.cancel()"
+      />
+      <v-spacer />
+      <v-btn
+        v-if="step > 1"
+        size="large"
+        variant="outlined"
+        text="Back"
+        @click="step--"
+      />
+      <v-btn
+        v-if="step < labels.length"
+        size="large"
+        variant="flat"
+        text="Next"
+        :disabled="!canNext"
+        @click="step++"
       />
     </div>
   </div>
@@ -160,7 +160,7 @@
 
 <script setup lang="ts">
 import Algo from "@/services/Algo";
-import Airgap from "@/services/Airgap";
+import Airgap, { scanErrorMessage } from "@/services/Airgap";
 import { set } from "@/dbLute";
 import QrLoop from "@/components/airgap/QrLoop.vue";
 import QrScan from "@/components/airgap/QrScan.vue";
@@ -176,6 +176,7 @@ import {
 } from "@galaxypay/lute-airgap/web";
 import {
   mdiCellphone,
+  mdiCheck,
   mdiDownload,
   mdiQrcodeScan,
   mdiUpload,
@@ -203,13 +204,36 @@ let folder: FileSystemDirectoryHandle | undefined;
 const via = ref(store.airgapVia);
 const scanning = ref(false);
 
+// One step on screen at a time, so nothing the user needs (the scan's
+// progress, the load button) sits below the fold.
+const STEPS = {
+  phone: ["Show the request", "Sign on the phone", "Scan the signed code"],
+  stick: ["Save the request", "Sign on the device", "Load the signed file"],
+} as const;
+const step = ref(1);
+const labels = computed(() => STEPS[via.value]);
+// The stick's trip cannot go on until the request is saved.
+const canNext = computed(
+  () => !(via.value === "stick" && step.value === 1 && !downloaded.value)
+);
+
 watch(via, (v) => {
-  error.value = "";
-  scanning.value = false;
+  step.value = 1;
   store.airgapVia = v;
   // Not remembered if this fails; nothing else depends on it.
   set("app", "airgapVia", v).catch(() => {});
 });
+
+// Each step starts clean. The camera runs only on the phone's last step,
+// and starts by itself there.
+watch(
+  [via, step],
+  () => {
+    error.value = "";
+    scanning.value = via.value === "phone" && step.value === 3;
+  },
+  { immediate: true }
+);
 
 function startScan() {
   error.value = "";
@@ -217,14 +241,14 @@ function startScan() {
 }
 
 // The phone's code carries the signed file, checked exactly as the file
-// from the stick would be.
+// from the stick would be; only the wording of a refusal differs.
 function scanned(bytes: Uint8Array) {
   scanning.value = false;
   try {
     request.submit(bytes);
   } catch (err: any) {
     console.error(err);
-    error.value = err.message;
+    error.value = scanErrorMessage(err, "signed");
   }
 }
 
@@ -321,18 +345,19 @@ async function upload(event: Event) {
 .airgap-via {
   padding: 6px 18px 0;
 }
-.airgap-body {
+.airgap-steps {
   display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 12px 18px 18px;
-  color: rgb(var(--v-theme-text-body));
-  font-size: 14px;
-  line-height: 1.45;
+  align-items: center;
+  padding: 14px 18px 0;
 }
-.airgap-step {
-  display: flex;
-  gap: 14px;
+.airgap-line {
+  flex: 1;
+  height: 1px;
+  margin: 0 6px;
+  background: rgb(var(--v-theme-border-strong));
+}
+.airgap-line.done {
+  background: rgb(var(--v-theme-primary-fill));
 }
 .airgap-num {
   flex: none;
@@ -345,9 +370,28 @@ async function upload(event: Event) {
   border: 1px solid rgb(var(--v-theme-border-strong));
   font-size: 13px;
   font-weight: 500;
+  color: rgb(var(--v-theme-text-muted));
 }
-.airgap-text {
-  min-width: 0;
+.airgap-num.active {
+  border-color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-primary));
+}
+.airgap-num.done {
+  border-color: rgb(var(--v-theme-primary-fill));
+  background: rgb(var(--v-theme-primary-fill));
+  color: #fff;
+}
+.airgap-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 18px 18px;
+  color: rgb(var(--v-theme-text-body));
+  font-size: 14px;
+  line-height: 1.45;
+}
+.airgap-heading {
+  font-weight: 500;
 }
 .airgap-file {
   margin-top: 8px;
@@ -356,7 +400,6 @@ async function upload(event: Event) {
   word-break: break-all;
 }
 .airgap-tip {
-  margin-top: 8px;
   font-size: 12.5px;
   color: rgb(var(--v-theme-text-muted));
   word-break: break-word;

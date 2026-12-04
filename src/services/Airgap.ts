@@ -9,6 +9,7 @@ import type { LuteAccount } from "@/types";
 import { getAssetInfo } from "@/utils/assetInfo";
 import {
   type AirgapAccount,
+  FormatError,
   parseAccountsFile,
 } from "@galaxypay/lute-airgap/format";
 import {
@@ -21,7 +22,6 @@ import { markRaw } from "vue";
 /**
  * The Lute Airgap documentation for users: what the stick is, how to make
  * one and how to use it.
- * TODO: confirm once GitHub Pages is enabled for the lute-airgap repository.
  */
 export const AIRGAP_DOCS_URL = "https://airgap.lute.app/";
 
@@ -152,6 +152,40 @@ export function airgapHdPath(a: {
 }) {
   if (a.airgap !== "xhd" || !a.airgapPath) return undefined;
   return `44'/283'/${a.airgapPath.account}'/0/${a.airgapPath.index}`;
+}
+
+/**
+ * What to tell the user when scanned codes are refused. The package's
+ * messages speak of files and file names, which reads wrongly for a code
+ * on the phone's screen; where the problem is the code itself it is said
+ * here in those terms. The rest, about the transactions or accounts it
+ * holds, read the same either way and are kept.
+ */
+export function scanErrorMessage(
+  err: unknown,
+  expected: "signed" | "accounts"
+): string {
+  const what =
+    expected === "signed"
+      ? "a signed request from Lute Airgap"
+      : "an account list from Lute Airgap";
+  if (!(err instanceof FormatError))
+    return err instanceof Error ? err.message : String(err);
+  switch (err.code) {
+    case "too-big":
+    case "unreadable":
+    case "wrong-format":
+    case "malformed":
+      return `That code is not ${what}. Scan again.`;
+    case "unsupported-version":
+      return "That code was made by a newer Lute Airgap than this Lute can read. Update Lute and try again.";
+    case "wrong-request":
+      return "That code is for a different request, perhaps one already sent. Go back and have the phone read this request's code, then scan the code it shows after signing.";
+    case "unsigned":
+      return "That code has not been signed. Sign on the phone first, then scan the code it shows.";
+    default:
+      return err.message;
+  }
 }
 
 const Airgap = {

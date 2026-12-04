@@ -2,9 +2,10 @@
   <div class="dialog-body airgap">
     <template v-if="!found">
       <div class="airgap-text">
-        Keys for an Airgap account stay on a
-        <b>Lute Airgap</b> USB stick, in a computer with no network. Lute only
-        learns the address, and signs by passing files on a second stick.
+        Keys for an Airgap account stay on a <b>Lute Airgap</b> device: a USB
+        stick that starts a computer with no network, or an offline phone. Lute
+        only learns the address, and signs by passing a file on a second stick
+        or animated QR codes.
         <a :href="AIRGAP_DOCS_URL" target="_blank" rel="noopener">
           Learn how Lute Airgap works
         </a>
@@ -112,6 +113,7 @@ import Airgap, {
   AIRGAP_DOCS_URL,
   airgapHdPath,
   airgapTypeLabel,
+  scanErrorMessage,
 } from "@/services/Airgap";
 import type { LuteAccount } from "@/types";
 import { deepClone, formatAddr } from "@/utils";
@@ -145,7 +147,7 @@ function startScan() {
 }
 
 // The phone's code carries the accounts file, checked exactly as the file
-// from the stick would be.
+// from the stick would be; only the wording of a refusal differs.
 async function scanned(bytes: Uint8Array) {
   scanning.value = false;
   error.value = "";
@@ -153,7 +155,7 @@ async function scanned(bytes: Uint8Array) {
     await useText(bytes);
   } catch (err: any) {
     console.error(err);
-    error.value = err.message;
+    error.value = scanErrorMessage(err, "accounts");
   }
 }
 
@@ -175,7 +177,7 @@ async function upload(event: Event) {
 /** Lists the accounts an accounts file holds, from the stick or the phone. */
 async function useText(contents: string | Uint8Array) {
   const accounts = Airgap.readAccounts(contents);
-  if (!accounts.length) throw Error("That file lists no accounts");
+  if (!accounts.length) throw Error("The device exported no accounts");
   const existing = await Airgap.alreadyInWallet(accounts.map((a) => a.addr));
   found.value = accounts.map((a) => {
     const exists = existing.has(a.addr);

@@ -41,6 +41,7 @@ import {
   showQrLoop,
 } from "@galaxypay/lute-airgap/qr-dom";
 import { set } from "@/dbLute";
+import { FormatError } from "@galaxypay/lute-airgap/format";
 
 const props = withDefaults(
   defineProps<{ payload: Uint8Array; size?: number }>(),
@@ -82,7 +83,10 @@ async function start(payload: Uint8Array) {
     blocks.value = next.blocks;
   } catch (err: any) {
     console.error(err);
-    error.value = err.message;
+    error.value =
+      err instanceof FormatError && err.code === "too-big-for-qr"
+        ? "This request is too large to send as QR codes. Use the USB stick instead."
+        : err.message;
   }
 }
 
