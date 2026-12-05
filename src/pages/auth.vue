@@ -37,6 +37,7 @@
             type="error"
             variant="tonal"
             density="compact"
+            class="mb-4"
             title="Lute cannot sign this request"
             :text="luteData.signerError.message"
           />
