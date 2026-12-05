@@ -37,7 +37,7 @@
     "@algorandfoundation/xhd-wallet-api": "2.0.0-canary.3",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
-    "@galaxypay/lute-airgap": "^0.3.0",
+    "@galaxypay/lute-airgap": "^0.4.0",
     "@ledgerhq/hw-transport-webhid": "^6.36.0",
     "@ledgerhq/hw-transport-webusb": "^6.35.0",
     "@mdi/js": "^7.4.47",

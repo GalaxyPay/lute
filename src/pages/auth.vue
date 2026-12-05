@@ -1,5 +1,6 @@
 <template>
   <device-selector v-if="store.device.showSelector" />
+  <airgap-exchange v-else-if="store.airgap" :key="store.airgap.id" />
   <v-container v-else class="pt-0">
     <v-card :loading="loading" :disabled="loading">
       <template v-if="!loading && luteData?.siwa">
@@ -68,6 +69,7 @@
 <script lang="ts" setup>
 import LuteData from "@/classes/LuteData";
 import LuteDataOld from "@/classes/LuteData.old";
+import Airgap from "@/services/Airgap";
 import Signer from "@/services/Signer";
 import {
   isFromOpener,
@@ -183,6 +185,8 @@ async function handlePass(success: boolean, pass: string) {
 }
 
 window.onbeforeunload = () => {
+  // A sign-in out on an airgapped device is abandoned with the window.
+  Airgap.cancel();
   // Closed by the window's own X: still give the dapp the reason.
   if (luteData.value?.signerError && !luteData.value.finished)
     return luteData.value.rejectUnsignable();

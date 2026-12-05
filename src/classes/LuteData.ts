@@ -1,5 +1,7 @@
+import Airgap, { airgapHdPath } from "@/services/Airgap";
 import Signer, { SignContext } from "@/services/Signer";
 import type {
+  AccountInfo,
   Siwa,
   StdSignData,
   StdSignDataResponse,
@@ -13,6 +15,7 @@ import {
   selectDevice,
   sendOrPostMessage,
 } from "@/utils";
+import { FormatError } from "@galaxypay/lute-airgap/format";
 import TransportWebHID from "@ledgerhq/hw-transport-webhid";
 import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
 import { addressFromPQKey, encodeAddress, FALCON_1024_SCHEME } from "algosdk";
@@ -159,9 +162,18 @@ export default class LuteData {
     try {
       switch (this.metadata.encoding) {
         case "base64":
-          this.jsonString = new TextDecoder().decode(
-            Uint8Array.fromBase64(this.stdSignData.data)
-          );
+          // Strict, so the text checked below is exactly the bytes signed:
+          // a default TextDecoder drops a leading BOM and replaces invalid
+          // UTF-8, and the signature would then be over other bytes than
+          // the dapp's. Lute Airgap refuses the same messages.
+          try {
+            this.jsonString = new TextDecoder("utf-8", {
+              fatal: true,
+              ignoreBOM: true,
+            }).decode(Uint8Array.fromBase64(this.stdSignData.data));
+          } catch {
+            throw ERROR_FAILED_DECODING;
+          }
           break;
         default:
           throw ERROR_FAILED_DECODING;
@@ -255,9 +267,6 @@ export default class LuteData {
       throw fail("is rekeyed; sign in with the account it is rekeyed to");
     // A watch or multi-sig account.
     if (!acct.canSign) throw fail("has no signing key in Lute");
-    // The airgapped device signs transactions only, which it can display.
-    if (acct.airgap)
-      throw fail("is an Airgap account, and can only sign transactions");
     // The account must sign with the scheme the request names.
     if (!!acct.isFalcon25 !== isFalcon)
       throw fail(`is not a ${isFalcon ? "Falcon" : "ed25519"} account`);
@@ -309,6 +318,48 @@ export default class LuteData {
     );
   }
 
+  /**
+   * The signature from a Lute Airgap device, which shows the message and
+   * runs these checks again before it signs. The request names the
+   * signer's address, not its public key: for Falcon the two agree, as
+   * signerAcct matched the address to the key.
+   *
+   * The device refuses a derivation path that does not name its key. As on
+   * a Ledger, Lute names the path itself: an HD account's own, and none for
+   * a phrase account, whose key no path describes.
+   */
+  private async airgapSign(
+    acct: AccountInfo,
+    isFalcon: boolean,
+    signer: Uint8Array
+  ) {
+    const path = airgapHdPath(acct);
+    if (path) this.stdSignData.hdPath = `m/${path}`;
+    const { requestId, scheme } = this.stdSignData;
+    try {
+      return await Airgap.signData(
+        {
+          signer: acct.addr,
+          // Re-encoded: the device reads only padded standard base64.
+          data: Uint8Array.fromBase64(this.stdSignData.data).toBase64(),
+          domain: this.stdSignData.domain,
+          authenticatorData: this.stdSignData.authenticatorData.toBase64(),
+          ...(requestId != null ? { requestId } : {}),
+          ...(path ? { hdPath: `m/${path}` } : {}),
+          ...(scheme != null ? { scheme } : {}),
+          scope: this.metadata.scope,
+          encoding: this.metadata.encoding,
+        },
+        isFalcon ? signer : undefined
+      );
+    } catch (err: any) {
+      // The package's errors carry a string code; the dapp needs a number.
+      if (err instanceof FormatError)
+        throw new SignDataError(err.message, 4300);
+      throw err;
+    }
+  }
+
   async sign(password?: string) {
     try {
       if (!this.validated || !this.jsonString || !this.siwa)
@@ -323,7 +374,9 @@ export default class LuteData {
       const toSign = new Uint8Array([...dataHash, ...authHash]);
 
       let signature: Uint8Array;
-      if (isFalcon) {
+      if (acct.airgap) {
+        signature = await this.airgapSign(acct, isFalcon, signer);
+      } else if (isFalcon) {
         const ctx = new SignContext(password);
         try {
           const res = await Signer.signFalconBytes(acct, toSign, ctx);

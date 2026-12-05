@@ -4,7 +4,10 @@ import { networks } from "@/data";
 import { del, readCache, set } from "@/dbLute";
 import { secretStatus } from "@/services/accountSecret";
 import { readTheme, saveTheme, THEME_KEY } from "@/services/themePref";
-import type { SigningRequest } from "@galaxypay/lute-airgap/session";
+import type {
+  DataSigningRequest,
+  SigningRequest,
+} from "@galaxypay/lute-airgap/session";
 import type { Raw } from "vue";
 import type {
   AccountHD,
@@ -112,8 +115,9 @@ export const useAppStore = defineStore("app", {
     favoriteAssets: {} as Record<string, number[]>,
     signingData: false,
     luteTxns: undefined as LuteTxns | undefined,
-    // Set while a request is out for signing on an airgapped device.
-    airgap: undefined as Raw<SigningRequest> | undefined,
+    // Set while a request (transactions or a sign-in) is out for signing on
+    // an airgapped device.
+    airgap: undefined as Raw<SigningRequest | DataSigningRequest> | undefined,
     fallback: false,
     device: {
       transport: (navigator.hid ? "hid" : navigator.usb ? "usb" : undefined) as

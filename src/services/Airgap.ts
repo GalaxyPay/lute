@@ -9,14 +9,18 @@ import type { LuteAccount } from "@/types";
 import { getAssetInfo } from "@/utils/assetInfo";
 import {
   type AirgapAccount,
+  type DataFields,
+  dataBytesToSign,
   FormatError,
   parseAccountsFile,
 } from "@galaxypay/lute-airgap/format";
 import {
   assetHints,
+  createDataRequest,
   createSigningRequest,
 } from "@galaxypay/lute-airgap/session";
 import type { Transaction } from "algosdk";
+import { verifyCompressed } from "falcon-1024";
 import { markRaw } from "vue";
 
 /**
@@ -67,6 +71,45 @@ async function signTxns(
       if (b) out.set(i, b);
     });
     return out;
+  } finally {
+    store.airgap = undefined;
+  }
+}
+
+/**
+ * Sends an ARC-60 sign-in out for signing and waits for the signature. The
+ * device runs Lute's checks on the message again and signs
+ * sha256(data) || sha256(authenticatorData). The package verifies an
+ * ed25519 signature before it accepts the file; a Falcon one is verified
+ * here, against `falconPk`, the key the dapp will verify it with.
+ *
+ * Rejects with ARC-1's 4001 if the user cancels.
+ */
+async function signData(
+  fields: DataFields,
+  falconPk?: Uint8Array
+): Promise<Uint8Array> {
+  const store = useAppStore();
+  const request = markRaw(
+    createDataRequest(fields, { origin: `Lute ${__APP_VERSION__}` })
+  );
+  store.airgap = request;
+  try {
+    const sig = await request.result;
+    if (falconPk) {
+      let ok = false;
+      try {
+        ok = verifyCompressed(
+          falconPk,
+          sig,
+          await dataBytesToSign(request.file)
+        );
+      } catch {
+        // The library throws on a malformed signature: not valid either.
+      }
+      if (!ok) throw Error("The airgapped device returned a bad signature");
+    }
+    return sig;
   } finally {
     store.airgap = undefined;
   }
@@ -190,6 +233,7 @@ export function scanErrorMessage(
 
 const Airgap = {
   signTxns,
+  signData,
   cancel,
   readAccounts,
   toLuteAccount,

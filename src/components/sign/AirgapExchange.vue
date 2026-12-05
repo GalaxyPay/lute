@@ -94,7 +94,7 @@
         </template>
         <div v-else-if="step === 2">
           Start the computer from your Lute Airgap stick, plug in the transfer
-          stick and choose <b>Sign transactions</b>. Check every detail on that
+          stick and choose <b>Sign a request</b>. Check every detail on that
           screen: it is the one to trust.
         </div>
         <template v-else>
@@ -130,6 +130,9 @@
         :text="error"
       />
       <div v-if="expiry" class="airgap-expiry">{{ expiry }}</div>
+      <div v-if="isSignIn" class="airgap-expiry">
+        Signing in needs Lute Airgap 0.16 or later on the device.
+      </div>
     </div>
     <div class="ext-footer">
       <v-btn
@@ -165,6 +168,7 @@ import { set } from "@/dbLute";
 import QrLoop from "@/components/airgap/QrLoop.vue";
 import QrScan from "@/components/airgap/QrScan.vue";
 import { TRANSFER_DIR } from "@galaxypay/lute-airgap/format";
+import { SigningRequest } from "@galaxypay/lute-airgap/session";
 import {
   BRAVE_FLAG,
   braveWithoutFolders,
@@ -184,8 +188,11 @@ import {
 } from "@mdi/js";
 
 const store = useAppStore();
-// Captured once: SignView keys this component by request id.
+// Captured once: SignView and the sign-in page key this component by
+// request id. It carries transactions or an ARC-60 sign-in; both travel and
+// are answered alike.
 const request = store.airgap!;
+const isSignIn = !(request instanceof SigningRequest);
 const requestName = request.fileName;
 const signedName = request.signedFileName;
 const toFolder = canSaveToFolder();
@@ -242,20 +249,22 @@ function startScan() {
 
 // The phone's code carries the signed file, checked exactly as the file
 // from the stick would be; only the wording of a refusal differs.
-function scanned(bytes: Uint8Array) {
+async function scanned(bytes: Uint8Array) {
   scanning.value = false;
   try {
-    request.submit(bytes);
+    // A sign-in's submit is async: it verifies the signature.
+    await request.submit(bytes);
   } catch (err: any) {
     console.error(err);
     error.value = scanErrorMessage(err, "signed");
   }
 }
 
-// A request is only good until its last valid round. Tell the user roughly
-// how long the trip to the device may take.
+// Transactions are only good until their last valid round. Tell the user
+// roughly how long the trip to the device may take. A sign-in has no round.
 const SECONDS_PER_ROUND = 2.8;
 onMounted(async () => {
+  if (!(request instanceof SigningRequest)) return;
   try {
     const status = await Algo.algod.status().do();
     const rounds = Number(request.lastValid - BigInt(status.lastRound));
@@ -306,7 +315,7 @@ async function load() {
     }
     const text = await pickFile();
     if (text === null) picker.value?.click();
-    else if (text !== undefined) request.submit(text);
+    else if (text !== undefined) await request.submit(text);
   } catch (err: any) {
     console.error(err);
     error.value = err.message;
@@ -323,7 +332,7 @@ async function upload(event: Event) {
   if (!file) return;
   error.value = "";
   try {
-    request.submit(await file.text());
+    await request.submit(await file.text());
   } catch (err: any) {
     console.error(err);
     error.value = err.message;

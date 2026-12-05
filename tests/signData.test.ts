@@ -6,8 +6,14 @@ import {
   FALCON_1024_SCHEME,
   pq25WordMnemonicToSeed,
 } from "algosdk";
+import {
+  type DataFile,
+  dataBytesToSign,
+  serialize,
+} from "@galaxypay/lute-airgap/format";
+import type { DataSigningRequest } from "@galaxypay/lute-airgap/session";
 import canonicalize from "canonicalize";
-import { generateKey, verifyCompressed } from "falcon-1024";
+import { generateKey, signCompressed, verifyCompressed } from "falcon-1024";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildV3, FALCON_MN, PASS } from "./fixtures/v3db";
 import { fresh, loadCaches } from "./helpers";
@@ -68,7 +74,8 @@ async function request(
   type: string,
   signer: Uint8Array,
   referrer = DOMAIN,
-  scheme?: string
+  scheme?: string,
+  extra: { hdPath?: string; requestId?: string } = {}
 ) {
   const siwa = {
     domain: DOMAIN,
@@ -87,6 +94,7 @@ async function request(
       domain: DOMAIN,
       authenticatorData,
       scheme,
+      ...extra,
     },
     { scope: 1, encoding: "base64" },
     referrer
@@ -186,25 +194,6 @@ describe("SIWA falcon-1024-det", () => {
     expect(posted).toEqual([]);
     expect(ld.signerError?.message).toMatch(/has no signing key in Lute$/);
   });
-
-  // Data signing for Airgap accounts comes later, on both sides.
-  it.each(["algo25", "xhd"] as const)(
-    "refuses to sign data for an Airgap %s account",
-    async (type) => {
-      const { LuteData, env, fx } = await setup();
-      const row = (env.store as any).acctInfo.find(
-        (a: any) => a.addr === fx.hotAddr
-      );
-      Object.assign(row, { airgap: type, secret: "airgap", isHot: false });
-      if (type === "xhd") row.airgapPath = { account: 0, index: 0 };
-      const signer = Address.fromString(fx.hotAddr).publicKey;
-      const { ld } = await request(LuteData, fx.hotAddr, "ed25519", signer);
-      expect(ld.signerError?.message).toMatch(/is an Airgap account/);
-      await ld.sign(PASS);
-      expect(posted[0]).toMatchObject({ action: "error", code: 4603 });
-      expect(posted[0].signerResponse).toBeUndefined();
-    }
-  );
 
   it("still signs ed25519 requests", async () => {
     const { LuteData, fx } = await setup();
@@ -408,5 +397,240 @@ describe("isSiwa", () => {
     ],
   ])("rejects %s", (_, v) => {
     expect(isSiwa(v)).toBe(false);
+  });
+});
+
+/** An ed25519 key on the airgapped device; Lute sees only its address. */
+async function deviceEd25519() {
+  const pair = (await crypto.subtle.generateKey("Ed25519", false, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const publicKey = new Uint8Array(
+    await crypto.subtle.exportKey("raw", pair.publicKey)
+  );
+  const sign = async (b: Uint8Array) =>
+    new Uint8Array(
+      await crypto.subtle.sign("Ed25519", pair.privateKey, b as BufferSource)
+    );
+  return { publicKey, addr: new Address(publicKey).toString(), sign };
+}
+
+async function nextDataRequest(store: any): Promise<DataSigningRequest> {
+  for (let i = 0; i < 200 && !store.airgap; i++)
+    await new Promise((r) => setTimeout(r, 5));
+  if (!store.airgap) throw Error("no request went out");
+  return store.airgap;
+}
+
+/** The device's answer: the request with its signature added. */
+function signedFile(file: DataFile, sig: Uint8Array) {
+  return serialize({ ...file, signature: sig.toBase64() });
+}
+
+describe("SIWA on Lute Airgap", () => {
+  async function airgapRow(
+    env: any,
+    addr: string,
+    airgap: "algo25" | "xhd" | "falcon25",
+    airgapPath?: { account: number; index: number }
+  ) {
+    env.store.acctInfo.push({
+      addr,
+      airgap,
+      ...(airgapPath ? { airgapPath } : {}),
+      canSign: true,
+      isHot: false,
+      isFalcon25: airgap === "falcon25",
+      secret: "airgap",
+    });
+  }
+
+  it("signs on the device for an algo25 account, with no path", async () => {
+    const { LuteData, env } = await setup();
+    const dev = await deviceEd25519();
+    await airgapRow(env, dev.addr, "algo25");
+    // A path means nothing for a phrase key; Lute hot ignores it too.
+    const { ld, toSign } = await request(
+      LuteData,
+      dev.addr,
+      "ed25519",
+      dev.publicKey,
+      DOMAIN,
+      undefined,
+      { hdPath: "m/44'/283'/0'/0/0", requestId: "r-1" }
+    );
+    expect(ld.signerError).toBeUndefined();
+    const signing = ld.sign();
+    const req = await nextDataRequest(env.store);
+    expect(req.file).toMatchObject({
+      signer: dev.addr,
+      domain: DOMAIN,
+      requestId: "r-1",
+      scope: 1,
+      encoding: "base64",
+    });
+    expect(req.file.hdPath).toBeUndefined();
+    expect(await dataBytesToSign(req.file)).toEqual(toSign);
+    await req.submit(signedFile(req.file, await dev.sign(toSign)));
+    expect(await signing).toBe(true);
+    expect((env.store as any).airgap).toBeUndefined();
+    expect(posted[0].action).toBe("signed");
+    const resp = posted[0].signerResponse;
+    expect(resp.signer).toEqual(dev.publicKey);
+    expect(resp.requestId).toBe("r-1");
+    expect(await dev.sign(toSign)).toEqual(resp.signature);
+  });
+
+  it("names an xhd account's own path, as for a Ledger", async () => {
+    const { LuteData, env } = await setup();
+    const dev = await deviceEd25519();
+    await airgapRow(env, dev.addr, "xhd", { account: 2, index: 7 });
+    const { ld, toSign } = await request(
+      LuteData,
+      dev.addr,
+      "ed25519",
+      dev.publicKey
+    );
+    const signing = ld.sign();
+    const req = await nextDataRequest(env.store);
+    expect(req.file.hdPath).toBe("m/44'/283'/2'/0/7");
+    await req.submit(signedFile(req.file, await dev.sign(toSign)));
+    expect(await signing).toBe(true);
+    expect(posted[0].signerResponse.hdPath).toBe("m/44'/283'/2'/0/7");
+  });
+
+  it("refuses an ed25519 signature that does not verify, and stays open", async () => {
+    const { LuteData, env } = await setup();
+    const dev = await deviceEd25519();
+    await airgapRow(env, dev.addr, "algo25");
+    const { ld, toSign } = await request(
+      LuteData,
+      dev.addr,
+      "ed25519",
+      dev.publicKey
+    );
+    const signing = ld.sign();
+    const req = await nextDataRequest(env.store);
+    await expect(
+      req.submit(signedFile(req.file, await dev.sign(new Uint8Array(64))))
+    ).rejects.toMatchObject({ code: "bad-signature" });
+    expect(req.settled).toBe(false);
+    await req.submit(signedFile(req.file, await dev.sign(toSign)));
+    expect(await signing).toBe(true);
+    expect(posted[0].action).toBe("signed");
+  });
+
+  it("signs with a Falcon key on the device and checks it here", async () => {
+    const { LuteData, env, fx } = await setup();
+    const { publicKey, addr } = falconKey();
+    // The fixture's Falcon account, held on the device instead.
+    const row = (env.store as any).acctInfo.find(
+      (a: any) => a.addr === fx.falconAddr
+    );
+    Object.assign(row, { airgap: "falcon25", secret: "airgap" });
+    const { ld, toSign } = await request(
+      LuteData,
+      addr,
+      "falcon-1024-det",
+      publicKey,
+      DOMAIN,
+      "falcon-1024-det"
+    );
+    const signing = ld.sign();
+    const req = await nextDataRequest(env.store);
+    expect(req.file).toMatchObject({ signer: addr, scheme: "falcon-1024-det" });
+    const key = generateKey(
+      pq25WordMnemonicToSeed(FALCON_MN, FALCON_1024_SCHEME)
+    );
+    await req.submit(
+      signedFile(req.file, signCompressed(key.privateKey, toSign))
+    );
+    expect(await signing).toBe(true);
+    const resp = posted[0].signerResponse;
+    expect(verifyCompressed(publicKey, resp.signature, toSign)).toBe(true);
+  });
+
+  it("does not pass on a Falcon signature that does not verify", async () => {
+    const { LuteData, env, fx } = await setup();
+    const { publicKey, addr } = falconKey();
+    const row = (env.store as any).acctInfo.find(
+      (a: any) => a.addr === fx.falconAddr
+    );
+    Object.assign(row, { airgap: "falcon25", secret: "airgap" });
+    const { ld } = await request(
+      LuteData,
+      addr,
+      "falcon-1024-det",
+      publicKey,
+      DOMAIN,
+      "falcon-1024-det"
+    );
+    const signing = ld.sign();
+    const req = await nextDataRequest(env.store);
+    const key = generateKey(
+      pq25WordMnemonicToSeed(FALCON_MN, FALCON_1024_SCHEME)
+    );
+    await req.submit(
+      signedFile(req.file, signCompressed(key.privateKey, new Uint8Array(64)))
+    );
+    await signing;
+    expect(posted[0]).toMatchObject({ action: "error" });
+    expect(posted[0].signerResponse).toBeUndefined();
+  });
+
+  it("tells the dapp the user rejected it on Cancel", async () => {
+    const { LuteData, env } = await setup();
+    const dev = await deviceEd25519();
+    await airgapRow(env, dev.addr, "algo25");
+    const { ld } = await request(LuteData, dev.addr, "ed25519", dev.publicKey);
+    const signing = ld.sign();
+    const req = await nextDataRequest(env.store);
+    req.cancel();
+    await signing;
+    expect((env.store as any).airgap).toBeUndefined();
+    expect(posted[0]).toMatchObject({ action: "error", code: 4001 });
+  });
+});
+
+describe("SIWA bytes are signed as sent", () => {
+  // A lenient decode would drop the BOM or replace the bad byte, check that
+  // text, and sign bytes other than the dapp's.
+  it.each([
+    [
+      "a leading BOM",
+      (j: Uint8Array) => new Uint8Array([0xef, 0xbb, 0xbf, ...j]),
+      4609,
+    ],
+    [
+      "invalid UTF-8",
+      (j: Uint8Array) => new Uint8Array([...j.slice(0, -1), 0xff, 0x7d]),
+      4602,
+    ],
+  ])("refuses %s", async (_name, mangle, code) => {
+    const { LuteData, fx } = await setup();
+    const signer = Address.fromString(fx.hotAddr).publicKey;
+    const json = canonicalize({
+      domain: DOMAIN,
+      account_address: fx.hotAddr,
+      uri: `https://${DOMAIN}`,
+      version: "1",
+      chain_id: "283",
+      type: "ed25519",
+    })!;
+    const ld = new LuteData(
+      {
+        data: mangle(new TextEncoder().encode(json)).toBase64(),
+        signer,
+        domain: DOMAIN,
+        authenticatorData: await sha256(new TextEncoder().encode(DOMAIN)),
+      },
+      { scope: 1, encoding: "base64" },
+      DOMAIN
+    );
+    await ld.validate();
+    expect(posted).toEqual([
+      expect.objectContaining({ action: "error", code }),
+    ]);
   });
 });
