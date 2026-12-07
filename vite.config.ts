@@ -160,6 +160,8 @@ export default defineConfig({
       "@algorandfoundation/algokit-utils/types/app-client",
       "@algorandfoundation/algokit-utils/types/app-factory",
       "@algorandfoundation/algokit-utils/types/composer",
+      "@galaxypay/lute-airgap/qr-dom",
+      "@galaxypay/lute-airgap/web",
       "@ledgerhq/hw-transport-webhid",
       "@ledgerhq/hw-transport-webusb",
       "@noble/hashes/hmac.js",
