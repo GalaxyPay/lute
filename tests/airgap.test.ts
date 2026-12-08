@@ -200,9 +200,12 @@ describe("Airgap xhd accounts", () => {
     ).toBeUndefined();
 
     expect(accountLabel({ ...acct, isFalcon25: false, isHot: false })).toBe(
-      "Airgap HD"
+      "Airgap"
     );
     expect(accountLabel({ addr: edAddr, airgap: "algo25" })).toBe("Airgap");
+    expect(
+      accountLabel({ addr: edAddr, airgap: "falcon25", isFalcon25: true })
+    ).toBe("Airgap");
     // Lute's own HD account, whose seed Lute holds.
     expect(accountLabel({ addr: edAddr, seedId: 1, slot: 0 })).toBe("HD");
   });

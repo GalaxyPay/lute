@@ -5,8 +5,7 @@ export function accountLabel(item: Partial<AccountInfo>) {
   if (item.appId) return "Multi-sig";
   if (item.subType === "hd") return "HD";
   if (item.subType === "rekey") return "Rekeyed";
-  // Before any seedId/slot check: an Airgap HD key is on the device, not in Lute.
-  if (item.airgap === "xhd") return "Airgap HD";
+  // Before any seedId/slot check: an Airgap key is on the device, not in Lute.
   if (item.airgap) return "Airgap";
   if (item.isHot) return "Algo25";
   if (item.seedId && item.slot != null) return "HD";
