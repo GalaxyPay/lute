@@ -4,6 +4,7 @@ import type {
   KeystoreRecord,
   LuteAccount,
   SeedData,
+  StoredAirgapRequest,
 } from "@/types";
 import { modelsv2 } from "algosdk";
 import {
@@ -60,6 +61,11 @@ interface LuteDB extends DBSchema {
     key: string;
     value: KeystoreRecord;
   };
+  // Airgap requests Lute started itself, kept until answered or expired.
+  "airgap-requests": {
+    key: string;
+    value: StoredAirgapRequest;
+  };
 }
 
 /** @legacy-read: Voi's network name before it became "Voi". */
@@ -77,7 +83,7 @@ export function stampAccounts(accounts: LuteAccount[]) {
   });
 }
 
-const dbLute = openDB<LuteDB>("lute", 5, {
+const dbLute = openDB<LuteDB>("lute", 6, {
   async upgrade(db, oldVersion, _newVersion, tx) {
     if (oldVersion < 1) {
       db.createObjectStore("app");
@@ -123,6 +129,9 @@ const dbLute = openDB<LuteDB>("lute", 5, {
         await app.put("Voi", "networkName");
       const accounts: LuteAccount[] | undefined = await app.get("accounts");
       if (accounts) await app.put(stampAccounts(accounts), "accounts");
+    }
+    if (oldVersion < 6) {
+      db.createObjectStore("airgap-requests", { keyPath: "id" });
     }
   },
   blocked() {

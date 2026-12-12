@@ -58,7 +58,10 @@ const canvas = ref<HTMLCanvasElement>();
 const blocks = ref(0);
 const error = ref("");
 let loop: QrLoop | undefined;
-let unmounted = false;
+// Bumped on every start and stop. A start still awaiting showQrLoop when a
+// newer start or the unmount comes along is stale: it stops what it started
+// instead of drawing over the newer loop.
+let generation = 0;
 
 watch(speed, (i) => {
   const s = SPEEDS[i]!;
@@ -68,9 +71,15 @@ watch(speed, (i) => {
   set("app", "airgapQrSpeed", s).catch(() => {});
 });
 
-async function start(payload: Uint8Array) {
+function stop() {
+  generation++;
   loop?.stop();
   loop = undefined;
+}
+
+async function start(payload: Uint8Array) {
+  stop();
+  const mine = generation;
   error.value = "";
   if (!canvas.value) return;
   try {
@@ -78,10 +87,11 @@ async function start(payload: Uint8Array) {
       speed: SPEEDS[speed.value],
       size: props.size,
     });
-    if (unmounted) return next.stop();
+    if (mine !== generation) return next.stop();
     loop = next;
     blocks.value = next.blocks;
   } catch (err: any) {
+    if (mine !== generation) return;
     console.error(err);
     error.value =
       err instanceof FormatError && err.code === "too-big-for-qr"
@@ -92,10 +102,7 @@ async function start(payload: Uint8Array) {
 
 onMounted(() => start(props.payload));
 watch(() => props.payload, start);
-onBeforeUnmount(() => {
-  unmounted = true;
-  loop?.stop();
-});
+onBeforeUnmount(stop);
 </script>
 
 <style scoped>

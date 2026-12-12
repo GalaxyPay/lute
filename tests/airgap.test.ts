@@ -6,23 +6,35 @@ import { secretKind, secretStatus } from "@/services/accountSecret";
 import Airgap, { airgapHdPath, airgapTypeLabel } from "@/services/Airgap";
 import type { AccountInfo, LuteAccount } from "@/types";
 import {
+  checkSigned,
+  forgetRequest,
+  pendingRequests,
+} from "@/services/AirgapPending";
+import {
   addSignatures,
   buildAccountsFile,
+  FormatError,
+  MAX_TXNS,
   parseTxnsFile,
   serialize,
 } from "@galaxypay/lute-airgap/format";
-import type { SigningRequest } from "@galaxypay/lute-airgap/session";
+import {
+  createSigningRequest,
+  type SigningRequest,
+} from "@galaxypay/lute-airgap/session";
 import { accountLabel } from "@/utils/accountLabel";
-import { signer } from "@/utils/signers";
+import { signer, signerAddrOf } from "@/utils/signers";
 import {
   Address,
   addressFromPQKey,
   addressWithSignersFromRawFalcon1024Signer,
   assignGroupID,
   decodeSignedTransaction,
+  encodeMsgpack,
   FALCON_1024_SCHEME,
   generateAccount,
   makePaymentTxnWithSuggestedParamsFromObject,
+  SignedTransaction,
 } from "algosdk";
 import {
   BIP32DerivationType,
@@ -259,7 +271,7 @@ describe("Airgap signing", () => {
     expect(request.file.origin).toBe("Lute test");
     expect(request.lastValid).toBe(1000n);
 
-    request.submit(await deviceSigns(request));
+    await request.submit(await deviceSigns(request));
     const blobs = await pending;
     expect([...blobs.keys()]).toEqual([0]);
     expect(decodeSignedTransaction(blobs.get(0)!).txn.txID()).toBe(
@@ -275,7 +287,9 @@ describe("Airgap signing", () => {
     );
     const request = await nextRequest();
     // The request itself, brought back before it was signed.
-    expect(() => request.submit(request.text)).toThrow(/not been signed yet/);
+    await expect(request.submit(request.text)).rejects.toThrow(
+      /not been signed yet/
+    );
     expect(store.airgap).toBe(request);
 
     Airgap.cancel();
@@ -301,7 +315,7 @@ describe("Airgap signing", () => {
     const txn = pay(falconAddr, 5);
     const pending = signer([txn]);
     const request = await nextRequest();
-    request.submit(await deviceSigns(request));
+    await request.submit(await deviceSigns(request));
     const [blob] = await pending;
     const stxn = decodeSignedTransaction(blob!);
     expect(stxn.txn.txID()).toBe(txn.txID());
@@ -336,7 +350,7 @@ describe("Airgap signing", () => {
       const request = await nextRequest();
       // The same request for either type: a plain Ed25519 signer.
       expect(request.file.txns.map((t) => t.signer)).toEqual([edAddr]);
-      request.submit(await deviceSigns(request));
+      await request.submit(await deviceSigns(request));
       const [blob] = await pending;
       const stxn = decodeSignedTransaction(blob!);
       expect(stxn.txn.txID()).toBe(txn.txID());
@@ -359,5 +373,239 @@ describe("Airgap signing", () => {
       signer([pay(localAddr, 5)], undefined, undefined, undefined, msig)
     ).rejects.toThrow(/cannot sign for a multi-sig/);
     expect(store.airgap).toBeUndefined();
+  });
+});
+
+describe("Airgap signatures are verified", () => {
+  it("refuses a Falcon signature that does not verify, and stays open", async () => {
+    const txn = pay(falconAddr, 5);
+    const pending = Airgap.signTxns([txn], new Map([[0, falconAddr]]));
+    const request = await nextRequest();
+    const good = await deviceSigns(request);
+    // The right key and the right length, over other bytes.
+    const bad = parseTxnsFile(good);
+    const forged = decodeSignedTransaction(bad.items[0]!.signed!.blob);
+    const wrongSig = signCompressed(falcon.privateKey, new Uint8Array(32));
+    const blob = encodeMsgpack(
+      new SignedTransaction({
+        txn: forged.txn,
+        pqsig: { ...forged.pqsig!, sig: wrongSig } as any,
+      })
+    );
+    await expect(
+      request.submit(serialize(addSignatures(bad.file, [blob])))
+    ).rejects.toMatchObject({ code: "bad-signature" });
+    expect(request.settled).toBe(false);
+    await request.submit(good);
+    expect((await pending).get(0)).toBeDefined();
+  });
+
+  it("refuses more transactions than the device reviews, before asking it", async () => {
+    const row = {
+      addr: edAddr,
+      airgap: "algo25",
+      isFalcon25: false,
+      isHot: false,
+      canSign: true,
+      secret: "airgap",
+    } as AccountInfo;
+    Object.assign(store, { acctInfo: [row], accounts: [row], info: [] });
+    const group = Array.from({ length: MAX_TXNS + 1 }, (_, i) =>
+      pay(edAddr, i)
+    );
+    await expect(signer(group)).rejects.toMatchObject({
+      cause: 4201,
+      message: expect.stringMatching(/at most 256 transactions/),
+    });
+    expect(store.airgap).toBeUndefined();
+  });
+});
+
+describe("Airgap requests Lute started itself", () => {
+  const edRow = {
+    addr: edAddr,
+    airgap: "algo25",
+    isFalcon25: false,
+    isHot: false,
+    canSign: true,
+    secret: "airgap",
+  } as AccountInfo;
+
+  async function clearPending() {
+    for (const r of await pendingRequests()) await forgetRequest(r.id);
+  }
+
+  afterEach(clearPending);
+
+  function useEd() {
+    Object.assign(store, {
+      acctInfo: [edRow],
+      accounts: [edRow],
+      info: [],
+      networkName: "TestNet",
+    });
+  }
+
+  it("are kept while out and forgotten once answered", async () => {
+    useEd();
+    const txn = pay(edAddr, 5);
+    const pending = signer([txn], undefined, undefined, undefined, undefined, {
+      dapp: false,
+    });
+    const request = await nextRequest();
+    const kept = await pendingRequests();
+    expect(kept).toEqual([
+      expect.objectContaining({
+        id: request.id,
+        text: request.text,
+        lastValid: 1000n,
+        network: "TestNet",
+      }),
+    ]);
+    await request.submit(await deviceSigns(request));
+    await pending;
+    await vi.waitFor(async () => expect(await pendingRequests()).toEqual([]));
+  });
+
+  it("are forgotten on cancel", async () => {
+    useEd();
+    const pending = signer(
+      [pay(edAddr, 5)],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        dapp: false,
+      }
+    );
+    await nextRequest();
+    expect(await pendingRequests()).toHaveLength(1);
+    Airgap.cancel();
+    await expect(pending).rejects.toMatchObject({ cause: 4001 });
+    await vi.waitFor(async () => expect(await pendingRequests()).toEqual([]));
+  });
+
+  it("are not kept for a dApp, nor when Lute signs part of the group", async () => {
+    useEd();
+    const dapp = signer([pay(edAddr, 5)]);
+    await nextRequest();
+    expect(await pendingRequests()).toEqual([]);
+    Airgap.cancel();
+    await expect(dapp).rejects.toBeDefined();
+
+    // The device signs one of two: the file alone cannot be sent.
+    const mixed = Airgap.signTxns(
+      assignGroupID([pay(edAddr, 1), pay(localAddr, 2)]),
+      new Map([[0, edAddr]]),
+      { keep: false }
+    );
+    await nextRequest();
+    expect(await pendingRequests()).toEqual([]);
+    Airgap.cancel();
+    await expect(mixed).rejects.toBeDefined();
+  });
+
+  it("can be finished from the signed file after the window is gone", async () => {
+    useEd();
+    const group = assignGroupID([pay(edAddr, 1), pay(edAddr, 2)]);
+    const signers = new Map([
+      [0, edAddr],
+      [1, edAddr],
+    ]);
+    // The window closes with the request out: only what was kept remains.
+    void Airgap.signTxns(group, signers, { keep: true });
+    const request = await nextRequest();
+    const signed = await deviceSigns(request);
+    store.airgap = undefined;
+
+    const { stored, blobs } = await checkSigned(signed, "TestNet", 900n);
+    expect(stored.id).toBe(request.id);
+    expect(blobs).toEqual(group.map((t) => t.signTxn(ed.sk)));
+
+    await expect(checkSigned(signed, "MainNet", 900n)).rejects.toMatchObject({
+      code: "wrong-request",
+      message: expect.stringMatching(/for TestNet/),
+    });
+    // Expired on this network: dropped, and so no longer found.
+    await expect(checkSigned(signed, "TestNet", 1001n)).rejects.toMatchObject({
+      code: "wrong-request",
+    });
+    expect(await pendingRequests()).toEqual([]);
+  });
+
+  it("refuses a signed file that does not answer the kept request", async () => {
+    useEd();
+    void Airgap.signTxns([pay(edAddr, 1)], new Map([[0, edAddr]]), {
+      keep: true,
+    });
+    const request = await nextRequest();
+    store.airgap = undefined;
+    // Signed by a key other than the one asked for.
+    const { file, items } = parseTxnsFile(request.text);
+    const other = generateAccount();
+    const forged = serialize(
+      addSignatures(file, [items[0]!.txn.signTxn(other.sk)])
+    );
+    await expect(checkSigned(forged, "TestNet")).rejects.toBeInstanceOf(
+      FormatError
+    );
+    await expect(checkSigned(request.text, "TestNet")).rejects.toMatchObject({
+      code: "unsigned",
+    });
+    // A file for a request Lute never kept.
+    const stranger = createSigningRequest(
+      [pay(edAddr, 1)],
+      new Map([[0, edAddr]])
+    );
+    await expect(
+      checkSigned(await deviceSigns(stranger), "TestNet")
+    ).rejects.toMatchObject({ code: "wrong-request" });
+    expect(await pendingRequests()).toHaveLength(1);
+  });
+});
+
+describe("signerAddrOf", () => {
+  it("names the authorizer's own key, not its auth address (S to A to B)", async () => {
+    // S is rekeyed to A, an Airgap account, and A is rekeyed to B, also in
+    // Lute: A then appears as a rekey row under B. S's transactions still
+    // need A's own key, with sgnr A; the network ignores A's auth address.
+    const s = generateAccount().addr.toString();
+    const a = edAddr;
+    const b = generateAccount().addr.toString();
+    const aRow = {
+      addr: a,
+      airgap: "algo25",
+      subType: "rekey",
+      isFalcon25: false,
+      isHot: false,
+      canSign: true,
+      secret: "airgap",
+      info: { address: a, authAddr: b },
+    } as unknown as AccountInfo;
+    expect(signerAddrOf(aRow)).toBe(a);
+    Object.assign(store, {
+      acctInfo: [aRow],
+      accounts: [{ addr: b }, { addr: a, airgap: "algo25" }],
+      info: [
+        { address: s, authAddr: a },
+        { address: a, authAddr: b },
+      ],
+      networkName: "TestNet",
+    });
+    const txn = pay(s, 5);
+    const pending = signer([txn]);
+    const request = await nextRequest();
+    expect(request.file.txns.map((t) => t.signer)).toEqual([a]);
+    await request.submit(await deviceSigns(request));
+    const stxn = decodeSignedTransaction((await pending)[0]!);
+    expect(stxn.sgnr?.toString()).toBe(a);
+    expect(stxn.txn.sender.toString()).toBe(s);
+  });
+
+  it("names a multi-sig member as the member", () => {
+    const row = { addr: edAddr } as AccountInfo;
+    const msig = { bypass: true, signerAddr: falconAddr } as any;
+    expect(signerAddrOf(row, msig)).toBe(falconAddr);
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "algosdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalletTransaction } from "@/types";
+import { FormatError } from "@galaxypay/lute-airgap/format";
 
 const posted = vi.hoisted(() => [] as any[]);
 const signer = vi.hoisted(() => vi.fn());
@@ -243,6 +244,24 @@ describe("sign", () => {
     expect(msg.txns[1]).toBe(presigned.toBase64());
     expect(msg.txns[2]).toBeNull();
     expect(typeof msg.txns[0]).toBe("string");
+  });
+
+  it("tells the signer whether the request is a dApp's", async () => {
+    await (await validated([wtxn(pay())])).sign();
+    expect(signer.mock.calls[0]![5]).toEqual({ dapp: true });
+  });
+
+  it("reports a file the Airgap package refuses as invalid input", async () => {
+    signer.mockRejectedValueOnce(
+      new FormatError("The signature does not verify", "bad-signature")
+    );
+    const lt = await validated([wtxn(pay())]);
+    await lt.sign();
+    expect(lastError()).toMatchObject({
+      action: "error",
+      code: 4300,
+      message: "The signature does not verify",
+    });
   });
 
   it("returns bytes, not base64, to the web app", async () => {

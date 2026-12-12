@@ -122,6 +122,7 @@ import {
   type AirgapAccount,
   TRANSFER_DIR,
 } from "@galaxypay/lute-airgap/format";
+import { readFileBytes } from "@galaxypay/lute-airgap/web";
 
 const emit = defineEmits(["close"]);
 const store = useAppStore();
@@ -167,7 +168,8 @@ async function upload(event: Event) {
   error.value = "";
   scanning.value = false;
   try {
-    await useText(await file.text());
+    // Refused before reading if larger than any file the device writes.
+    await useText(await readFileBytes(file));
   } catch (err: any) {
     console.error(err);
     error.value = err.message;

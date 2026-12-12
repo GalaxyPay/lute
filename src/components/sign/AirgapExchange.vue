@@ -42,7 +42,7 @@
             On the phone, open <b>Lute Airgap</b>, choose <b>Sign</b>, and point
             it at this code until it has read it.
           </div>
-          <qr-loop :payload="request.bytes" />
+          <qr-loop :payload="requestBytes" />
         </template>
         <div v-else-if="step === 2">
           Check every detail on the phone: it is the screen to trust. Then slide
@@ -176,6 +176,7 @@ import {
   download,
   loadFromFolder,
   pickFile,
+  readFileBytes,
   saveToFolder,
 } from "@galaxypay/lute-airgap/web";
 import {
@@ -193,6 +194,9 @@ const store = useAppStore();
 // are answered alike.
 const request = store.airgap!;
 const isSignIn = !(request instanceof SigningRequest);
+// `bytes` encodes the text afresh on every read: a new array on every
+// render would restart the QR loop.
+const requestBytes = request.bytes;
 const requestName = request.fileName;
 const signedName = request.signedFileName;
 const toFolder = canSaveToFolder();
@@ -332,7 +336,8 @@ async function upload(event: Event) {
   if (!file) return;
   error.value = "";
   try {
-    await request.submit(await file.text());
+    // Refused before reading if larger than any file the device writes.
+    await request.submit(await readFileBytes(file));
   } catch (err: any) {
     console.error(err);
     error.value = err.message;

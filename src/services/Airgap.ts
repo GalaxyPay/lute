@@ -1,17 +1,23 @@
 /**
  * Signing for accounts whose keys live on a Lute Airgap device. The request
  * and its checks come from @galaxypay/lute-airgap; Lute adds its asset
- * lookup, puts the open request in the store for AirgapExchange to show,
- * and turns the device's accounts into Lute accounts.
+ * lookup and Falcon verifier, puts the open request in the store for
+ * AirgapExchange to show, keeps the requests it starts itself (see
+ * AirgapPending), and turns the device's accounts into Lute accounts.
  */
+import {
+  forgetRequest,
+  keepRequest,
+  verifyFalcon,
+} from "@/services/AirgapPending";
 import HdWallet from "@/services/HdWallet";
 import type { LuteAccount } from "@/types";
 import { getAssetInfo } from "@/utils/assetInfo";
 import {
   type AirgapAccount,
   type DataFields,
-  dataBytesToSign,
   FormatError,
+  MAX_TXNS,
   parseAccountsFile,
 } from "@galaxypay/lute-airgap/format";
 import {
@@ -20,7 +26,6 @@ import {
   createSigningRequest,
 } from "@galaxypay/lute-airgap/session";
 import type { Transaction } from "algosdk";
-import { verifyCompressed } from "falcon-1024";
 import { markRaw } from "vue";
 
 /**
@@ -44,25 +49,52 @@ async function lookupAsset(id: bigint) {
 }
 
 /**
+ * Lute Airgap reviews at most this many transactions in one request. Checked
+ * before anything is signed, so the user is not sent to the device for a
+ * request it will refuse.
+ */
+export function checkAirgapSize(count: number) {
+  if (count > MAX_TXNS)
+    throw Error(
+      `Lute Airgap signs at most ${MAX_TXNS} transactions at a time, and this request has ${count}.`,
+      { cause: 4201 }
+    );
+}
+
+/**
  * Sends the whole group out for review and waits for the signed file.
  * `signers` maps each index the device must sign to the address whose key
- * signs it; every other transaction travels as context only.
+ * signs it; every other transaction travels as context only. The package
+ * verifies every signature that comes back, Falcon ones included.
+ *
+ * With `keep`, the request is also stored until it settles, so that the
+ * user can finish it from the signed file if this window goes away first.
+ * Only for a request Lute made itself, whose group the device signs whole.
  *
  * Resolves with the signed blobs by index. Rejects with ARC-1's 4001 if the
  * user cancels.
  */
 async function signTxns(
   group: Transaction[],
-  signers: Map<number, string>
+  signers: Map<number, string>,
+  options: { keep?: boolean } = {}
 ): Promise<Map<number, Uint8Array>> {
+  checkAirgapSize(group.length);
   const store = useAppStore();
   // Raw: the store must not wrap the request's transactions in proxies.
   const request = markRaw(
     createSigningRequest(group, signers, {
       origin: `Lute ${__APP_VERSION__}`,
       assets: await assetHints(group, lookupAsset),
+      verifyFalcon,
     })
   );
+  if (options.keep) {
+    // Without it the request still works; it just cannot be finished later.
+    await keepRequest(request, store.networkName).catch((err) =>
+      console.error(err)
+    );
+  }
   store.airgap = request;
   try {
     const blobs = await request.result;
@@ -73,15 +105,17 @@ async function signTxns(
     return out;
   } finally {
     store.airgap = undefined;
+    if (options.keep) forgetRequest(request.id).catch(() => {});
   }
 }
 
 /**
  * Sends an ARC-60 sign-in out for signing and waits for the signature. The
  * device runs Lute's checks on the message again and signs
- * sha256(data) || sha256(authenticatorData). The package verifies an
- * ed25519 signature before it accepts the file; a Falcon one is verified
- * here, against `falconPk`, the key the dapp will verify it with.
+ * sha256(data) || sha256(authenticatorData). The package verifies the
+ * signature before it accepts the file: an ed25519 one itself, a Falcon one
+ * here, against `falconPk`, the key the dapp will verify it with. A bad
+ * signature leaves the request open for another try.
  *
  * Rejects with ARC-1's 4001 if the user cancels.
  */
@@ -91,25 +125,19 @@ async function signData(
 ): Promise<Uint8Array> {
   const store = useAppStore();
   const request = markRaw(
-    createDataRequest(fields, { origin: `Lute ${__APP_VERSION__}` })
+    createDataRequest(fields, {
+      origin: `Lute ${__APP_VERSION__}`,
+      ...(falconPk
+        ? {
+            verify: (message: Uint8Array, sig: Uint8Array) =>
+              verifyFalcon(message, sig, falconPk),
+          }
+        : {}),
+    })
   );
   store.airgap = request;
   try {
-    const sig = await request.result;
-    if (falconPk) {
-      let ok = false;
-      try {
-        ok = verifyCompressed(
-          falconPk,
-          sig,
-          await dataBytesToSign(request.file)
-        );
-      } catch {
-        // The library throws on a malformed signature: not valid either.
-      }
-      if (!ok) throw Error("The airgapped device returned a bad signature");
-    }
-    return sig;
+    return await request.result;
   } finally {
     store.airgap = undefined;
   }
@@ -233,6 +261,7 @@ export function scanErrorMessage(
 
 const Airgap = {
   signTxns,
+  checkAirgapSize,
   signData,
   cancel,
   readAccounts,

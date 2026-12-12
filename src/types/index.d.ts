@@ -422,6 +422,23 @@ export interface KeystoreRecord {
 
 export type KeystoreMeta = Pick<KeystoreRecord, "id" | "kind" | "form">;
 
+/**
+ * An Airgap request Lute started itself, kept so it can be finished from
+ * the signed file after the window that started it is gone. Nothing in it
+ * is secret: it is the file Lute gave the device.
+ */
+export interface StoredAirgapRequest {
+  id: string;
+  /** The request file's text, exactly as it went out. */
+  text: string;
+  /** ISO time it was made. */
+  created: string;
+  /** The group's earliest last valid round; past it nothing can be sent. */
+  lastValid: bigint;
+  /** The network Lute was on, by name, to send it there. */
+  network: string;
+}
+
 interface KeystoreHeaderBase {
   v: 2;
   // Master key identity: survives a password change, replaced on a mode switch.

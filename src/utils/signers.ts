@@ -59,12 +59,19 @@ export function reportSignError(err: any, message: string = err?.message) {
   store.setSnackbar(message, "error");
 }
 
+/**
+ * Signs the txns of `txnGroup` at `indexesToSign` (all by default) with the
+ * wallet's keys. `options.dapp` is false only for a request Lute made
+ * itself: then an Airgap request is kept until it is answered, so it can be
+ * finished after a reload. Unknown callers count as dApps.
+ */
 export async function signer(
   txnGroup: Transaction[],
   indexesToSign?: number[],
   authAddrs?: (string | undefined)[],
   password?: string,
-  msig?: LuteMsig
+  msig?: LuteMsig,
+  options: { dapp?: boolean } = {}
 ) {
   let transport;
   let algoApp;
@@ -87,6 +94,7 @@ export async function signer(
         throw Error("A Falcon key cannot sign for a multi-sig");
       offline.set(idx, signerAddrOf(acct, msig));
     }
+    if (offline.size) Airgap.checkAirgapSize(txnGroup.length);
     const signed = new Map<number, Uint8Array>();
     // Local keys sign first: a wrong password or a Ledger refusal must not
     // cost the user a finished trip to the airgapped device.
@@ -132,7 +140,13 @@ export async function signer(
     transport = undefined;
     if (offline.size) {
       // The device is shown the whole group, including what it does not sign.
-      const airgap = await Airgap.signTxns(txnGroup, offline);
+      // Kept only when the device's signatures alone make the group
+      // sendable: no local or multi-sig signatures to add afterwards.
+      const keep =
+        options.dapp === false &&
+        !msig?.bypass &&
+        offline.size === txnGroup.length;
+      const airgap = await Airgap.signTxns(txnGroup, offline, { keep });
       for (const idx of offline.keys()) {
         const blob = airgap.get(idx);
         if (!blob) throw Error("The airgapped device left a txn unsigned");
@@ -156,13 +170,17 @@ export async function signer(
 }
 
 /**
- * The address whose key signs. A rekey row is listed under the rekeyed
- * account's address, but it is its authorizer's key that the device holds.
+ * The address whose key signs, named to the device. It is the address the
+ * transaction must be authorized by, as findSigner resolved it: the sender,
+ * or the account it is rekeyed to. Rekeying is not followed further. If S is
+ * rekeyed to A and A to B, S's transactions still need A's own key, with
+ * sgnr A: the network checks the signature against the authorizer's address
+ * as a public key and does not look at A's own auth address. findSigner
+ * returns A's row, listed as a rekey row under B in that case, so the row's
+ * own address is named, never its auth address.
  */
-function signerAddrOf(acct: AccountInfo, msig?: LuteMsig) {
+export function signerAddrOf(acct: AccountInfo, msig?: LuteMsig) {
   if (msig?.bypass) return String(msig.signerAddr);
-  if (acct.subType === "rekey")
-    return acct.info?.authAddr?.toString() ?? acct.addr;
   return acct.addr;
 }
 

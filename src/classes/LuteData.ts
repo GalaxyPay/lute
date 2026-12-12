@@ -15,6 +15,7 @@ import {
   selectDevice,
   sendOrPostMessage,
 } from "@/utils";
+import { refusedSignDataPrefix } from "@/utils/signDataPrefix";
 import { FormatError } from "@galaxypay/lute-airgap/format";
 import TransportWebHID from "@ledgerhq/hw-transport-webhid";
 import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
@@ -372,6 +373,12 @@ export default class LuteData {
         Buffer.from(this.stdSignData.authenticatorData)
       );
       const toSign = new Uint8Array([...dataHash, ...authHash]);
+      // Before any key or device sees it: see refusedSignDataPrefix.
+      if (refusedSignDataPrefix(toSign))
+        throw new SignDataError(
+          "This sign-in's bytes happen to read as a smart-contract authorization, so it is refused. Ask the site to try again: a new sign-in will differ.",
+          4300
+        );
 
       let signature: Uint8Array;
       if (acct.airgap) {

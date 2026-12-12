@@ -31,6 +31,7 @@ declare module 'vue' {
     ExpireChip: typeof import('./components/ExpireChip.vue')['default']
     ExportMnemonic: typeof import('./components/keystore/ExportMnemonic.vue')['default']
     Falcon: typeof import('./components/addAccount/Falcon.vue')['default']
+    FinishAirgapRequest: typeof import('./components/airgap/FinishAirgapRequest.vue')['default']
     HDAddressTable: typeof import('./components/account/HDAddressTable.vue')['default']
     HDWallet: typeof import('./components/addAccount/HDWallet.vue')['default']
     Hot: typeof import('./components/addAccount/hot/Hot.vue')['default']

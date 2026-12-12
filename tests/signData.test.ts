@@ -17,6 +17,7 @@ import { generateKey, signCompressed, verifyCompressed } from "falcon-1024";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildV3, FALCON_MN, PASS } from "./fixtures/v3db";
 import { fresh, loadCaches } from "./helpers";
+import { refusedSignDataPrefix } from "@/utils/signDataPrefix";
 
 const posted = vi.hoisted(() => [] as any[]);
 
@@ -551,14 +552,14 @@ describe("SIWA on Lute Airgap", () => {
     expect(verifyCompressed(publicKey, resp.signature, toSign)).toBe(true);
   });
 
-  it("does not pass on a Falcon signature that does not verify", async () => {
+  it("refuses a Falcon signature that does not verify, and stays open", async () => {
     const { LuteData, env, fx } = await setup();
     const { publicKey, addr } = falconKey();
     const row = (env.store as any).acctInfo.find(
       (a: any) => a.addr === fx.falconAddr
     );
     Object.assign(row, { airgap: "falcon25", secret: "airgap" });
-    const { ld } = await request(
+    const { ld, toSign } = await request(
       LuteData,
       addr,
       "falcon-1024-det",
@@ -571,12 +572,22 @@ describe("SIWA on Lute Airgap", () => {
     const key = generateKey(
       pq25WordMnemonicToSeed(FALCON_MN, FALCON_1024_SCHEME)
     );
+    // Checked as the file is submitted, so the user can try again.
+    await expect(
+      req.submit(
+        signedFile(req.file, signCompressed(key.privateKey, new Uint8Array(64)))
+      )
+    ).rejects.toMatchObject({ code: "bad-signature" });
+    await expect(
+      req.submit(signedFile(req.file, new Uint8Array(40)))
+    ).rejects.toMatchObject({ code: "bad-signature" });
+    expect(req.settled).toBe(false);
+    expect(posted).toEqual([]);
     await req.submit(
-      signedFile(req.file, signCompressed(key.privateKey, new Uint8Array(64)))
+      signedFile(req.file, signCompressed(key.privateKey, toSign))
     );
-    await signing;
-    expect(posted[0]).toMatchObject({ action: "error" });
-    expect(posted[0].signerResponse).toBeUndefined();
+    expect(await signing).toBe(true);
+    expect(posted[0].action).toBe("signed");
   });
 
   it("tells the dapp the user rejected it on Cancel", async () => {
@@ -632,5 +643,53 @@ describe("SIWA bytes are signed as sent", () => {
     expect(posted).toEqual([
       expect.objectContaining({ action: "error", code }),
     ]);
+  });
+});
+
+describe("sign-in bytes that read as a program authorization", () => {
+  const enc = new TextEncoder();
+  /** 64 bytes that start with `prefix`, the rest random. */
+  function startingWith(prefix: string) {
+    const out = crypto.getRandomValues(new Uint8Array(64));
+    out.set(enc.encode(prefix));
+    return out;
+  }
+
+  it.each(["Program", "MsigProgram", "ProgData"])("refuses %s", (prefix) => {
+    expect(refusedSignDataPrefix(startingWith(prefix))).toBe(prefix);
+  });
+
+  it.each(["TX", "MX", "Progra", "program"])("accepts %s", (prefix) => {
+    expect(refusedSignDataPrefix(startingWith(prefix))).toBeUndefined();
+  });
+
+  it("accepts random bytes", () => {
+    for (let i = 0; i < 100; i++)
+      expect(
+        refusedSignDataPrefix(crypto.getRandomValues(new Uint8Array(64)))
+      ).toBeUndefined();
+  });
+
+  it("is refused by sign() with 4300 before any key signs", async () => {
+    const { LuteData, fx } = await setup();
+    const signer = Address.fromString(fx.hotAddr).publicKey;
+    const { ld } = await request(LuteData, fx.hotAddr, "ed25519", signer);
+    // Grinding is out of reach of a test: make sha256(data) read as one.
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const spy = vi
+      .spyOn(crypto.subtle, "digest")
+      .mockImplementationOnce(async () =>
+        startingWith("Program").buffer.slice(0, 32)
+      )
+      .mockImplementation(digest);
+    try {
+      expect(await ld.sign(PASS)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ action: "error", code: 4300 });
+    expect(posted[0].message).toMatch(/smart-contract authorization/);
+    expect(posted[0].signerResponse).toBeUndefined();
   });
 });

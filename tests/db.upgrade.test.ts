@@ -25,6 +25,11 @@ describe("IndexedDB upgrades", () => {
     expect(accounts.find((a) => a.appId)?.appId).toBe(123n);
   });
 
+  it("adds the store for kept Airgap requests, empty", async () => {
+    const { db } = await fresh();
+    expect(await db.getAll("airgap-requests")).toEqual([]);
+  });
+
   it("starts seed ids at 1 on a fresh install", async () => {
     const { db } = await fresh();
     expect(await db.get("app", "nextSeedId")).toBe(1);
