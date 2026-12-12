@@ -47,7 +47,6 @@
     "canonicalize": "^5.1.0",
     "falcon-1024": "^0.2.0",
     "idb": "^8.0.4",
-    "ledger-algorand-js": "^0.1.0",
     "micro-key-producer": "^0.10.2",
     "multiformats": "^13.4.2",
     "pinia": "^3.0.4",

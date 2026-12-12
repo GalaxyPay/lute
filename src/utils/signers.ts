@@ -1,5 +1,6 @@
 import LuteTxns from "@/classes/LuteTxns";
 import Airgap from "@/services/Airgap";
+import { AlgorandApp } from "@/services/LedgerApp";
 import {
   connectLedger,
   type LedgerConnection,
@@ -16,7 +17,6 @@ import {
   Transaction,
   type TransactionSigner,
 } from "algosdk";
-import { AlgorandApp } from "ledger-algorand-js";
 
 export { hotSign } from "@/services/Signer";
 

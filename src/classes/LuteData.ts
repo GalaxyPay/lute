@@ -1,4 +1,5 @@
 import Airgap, { airgapHdPath } from "@/services/Airgap";
+import { AlgorandApp } from "@/services/LedgerApp";
 import { connectLedger } from "@/services/LedgerTransport";
 import Signer, { SignContext } from "@/services/Signer";
 import type {
@@ -20,7 +21,6 @@ import { FormatError } from "@galaxypay/lute-airgap/format";
 import { addressFromPQKey, encodeAddress, FALCON_1024_SCHEME } from "algosdk";
 import canonicalize from "canonicalize";
 import { FALCON_DET1024_PUBKEY_SIZE } from "falcon-1024";
-import { AlgorandApp } from "ledger-algorand-js";
 
 export enum ScopeType {
   UNKNOWN = -1,

@@ -227,9 +227,6 @@ importers:
       idb:
         specifier: ^8.0.4
         version: 8.0.4
-      ledger-algorand-js:
-        specifier: ^0.1.0
-        version: 0.1.0
       micro-key-producer:
         specifier: ^0.10.2
         version: 0.10.2
@@ -2823,9 +2820,6 @@ packages:
 
   kolorist@1.8.0:
     resolution: {integrity: sha512-Y+60/zizpJ3HRH8DCss+q95yr6145JXZo46OTpFvDZWLfRCE4qChOyk1b26nMaNpfHHgxagk9dXT5OP0Tfe+dQ==}
-
-  ledger-algorand-js@0.1.0:
-    resolution: {integrity: sha512-sE/QqlF++9pET1IwpLuZP09EpHRR2FYpM+isaOnYAoKYChe4e6Ho1+ndoCqzkcctgnYMDgyUS0xDPhRhJeeSDQ==}
 
   leven@3.1.0:
     resolution: {integrity: sha512-qsda+H8jTaUaN/x5vzW2rzc+8Rw4TAQ/4KjB46IwK5VH+IlVeeeje/EoZRpiXvIqjFgK84QffqPztGI3VBLG1A==}
@@ -6888,8 +6882,6 @@ snapshots:
       '@keyv/serialize': 1.1.1
 
   kolorist@1.8.0: {}
-
-  ledger-algorand-js@0.1.0: {}
 
   leven@3.1.0: {}
 

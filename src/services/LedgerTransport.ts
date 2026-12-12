@@ -1,21 +1,20 @@
 /**
  * Lute's own transport to a Ledger, over WebHID or, where there is no WebHID
  * (Chrome on Android), WebUSB. It replaces @ledgerhq/hw-transport-webhid and
- * -webusb, which Ledger no longer maintains, and gives ledger-algorand-js the
- * one method it needs: send an APDU, get the answer back.
+ * -webusb, which Ledger no longer maintains, and gives the Algorand app's
+ * client (services/LedgerApp) the one method it needs: send an APDU, get the
+ * answer back.
  *
  * Both links carry the same framing as Ledger's own transports: 64-byte
  * packets, each headed by a channel, the tag 0x05 and a sequence number, the
  * first also carrying the message's length. Over WebHID they are reports
  * (id 0); over WebUSB, transfers on endpoint 3 of the vendor interface.
  *
- * `send` resolves with whatever status word the device answers, as the
- * LedgerTransport contract allows: ledger-algorand-js turns one that is not
- * 0x9000 into an error describing it.
+ * `send` resolves with whatever status word the device answers: LedgerApp
+ * turns one that is not 0x9000 into an error describing it.
  */
 import { useAppStore } from "@/stores/app";
 import { selectDevice } from "@/utils";
-import type { LedgerTransport } from "ledger-algorand-js";
 
 const PACKET_SIZE = 64;
 const HEADER_SIZE = 5;
@@ -23,6 +22,23 @@ const TAG = 0x05;
 const USB_CONFIGURATION = 1;
 const USB_ENDPOINT = 3;
 const USB_VENDOR_CLASS = 0xff;
+
+/**
+ * What the Algorand app's client needs: one APDU out, its answer back. It
+ * resolves to the device's answer, payload then status word, or rejects;
+ * `statusList` names the status words the caller expects, for a transport
+ * that rejects on others (this one never does).
+ */
+export interface LedgerTransport {
+  send(
+    cla: number,
+    ins: number,
+    p1: number,
+    p2: number,
+    data?: Buffer,
+    statusList?: number[]
+  ): Promise<Buffer>;
+}
 
 /** An open connection to a Ledger: send APDUs, then close it. */
 export interface LedgerConnection extends LedgerTransport {

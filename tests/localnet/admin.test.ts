@@ -28,7 +28,7 @@ vi.mock("@/services/Signer", async () => {
     hotSign: vi.fn(),
   };
 });
-vi.mock("ledger-algorand-js", () => ({ AlgorandApp: class {} }));
+vi.mock("@/services/LedgerApp", () => ({ AlgorandApp: class {} }));
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("@/router", () => ({ default: router }));
 

@@ -32,10 +32,10 @@ import { set } from "@/dbLute";
 import Algo, { getAuthAccts } from "@/services/Algo";
 import type { AccountSubs } from "@/types";
 import { deepClone, selectDevice } from "@/utils";
+import { AlgorandApp } from "@/services/LedgerApp";
 import { openLedger } from "@/services/LedgerTransport";
 import { LEDGER_ALLOWED, requestLedger } from "@/utils/ledgerAccess";
 import { openPermissionsPage } from "@/utils/permissionsPage";
-import { AlgorandApp } from "ledger-algorand-js";
 
 const store = useAppStore();
 const loading = ref(false);

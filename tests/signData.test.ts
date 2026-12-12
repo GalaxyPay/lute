@@ -29,7 +29,7 @@ vi.mock("@/utils", () => ({
   selectDevice: async () => undefined,
   sendOrPostMessage: (m: any) => posted.push(m),
 }));
-vi.mock("ledger-algorand-js", () => ({ AlgorandApp: class {} }));
+vi.mock("@/services/LedgerApp", () => ({ AlgorandApp: class {} }));
 
 (globalThis as any).window ??= { close() {} };
 
