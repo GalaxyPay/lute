@@ -27,6 +27,7 @@ import type {
 } from "@/types";
 import vuetify from "@/plugins/vuetify";
 import { deepClone, formatAddr, setIcon } from "@/utils";
+import { LEDGER_VENDOR_ID } from "@/utils/ledgerAccess";
 import type { modelsv2 } from "algosdk";
 import { defineStore } from "pinia";
 
@@ -374,7 +375,7 @@ export const useAppStore = defineStore("app", {
     async getDevices() {
       if (this.device.transport) {
         const devices = await navigator[this.device.transport].getDevices();
-        this.device.list = devices.filter((d) => d.vendorId === 0x2c97);
+        this.device.list = devices.filter((d) => d.vendorId === LEDGER_VENDOR_ID);
       }
     },
     selectDevice(device: any) {

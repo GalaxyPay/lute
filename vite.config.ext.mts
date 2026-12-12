@@ -135,6 +135,7 @@ export default defineConfig(({ command }) => ({
         main: r("src/main/index.html"),
         options: r("src/options/index.html"),
         popup: r("src/popup/index.html"),
+        permissions: r("src/permissions/index.html"),
       },
       checks: { bundlerTimings: false },
       output: {

@@ -359,20 +359,8 @@ async function toggleHidden() {
 
 const networkNames = ["All"].concat(networks.map((n) => n.name));
 
-async function addAccount() {
-  if (store.isWeb) showAdd.value = true;
-  else {
-    browser.runtime.sendMessage("addAccount").catch(() => {
-      browser.runtime.onMessage.addListener(listener);
-      async function listener(message: any) {
-        if (message === "optionsReady") {
-          browser.runtime.sendMessage("addAccount");
-          browser.runtime.onMessage.removeListener(listener);
-        }
-      }
-    });
-    browser.runtime.openOptionsPage();
-  }
+function addAccount() {
+  showAdd.value = true;
 }
 
 async function removeAccount(addr: string) {
