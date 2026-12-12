@@ -5,3 +5,4 @@ allowBuilds:
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - "@galaxypay/lute-airgap@0.5.0"
+  - "ledger-algorand-js@0.1.0"

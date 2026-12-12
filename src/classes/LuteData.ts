@@ -1,4 +1,5 @@
 import Airgap, { airgapHdPath } from "@/services/Airgap";
+import { connectLedger } from "@/services/LedgerTransport";
 import Signer, { SignContext } from "@/services/Signer";
 import type {
   AccountInfo,
@@ -12,13 +13,10 @@ import {
   isBadPassword,
   needsPassword,
   signDataResponseSafe,
-  selectDevice,
   sendOrPostMessage,
 } from "@/utils";
 import { refusedSignDataPrefix } from "@/utils/signDataPrefix";
 import { FormatError } from "@galaxypay/lute-airgap/format";
-import TransportWebHID from "@ledgerhq/hw-transport-webhid";
-import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
 import { addressFromPQKey, encodeAddress, FALCON_1024_SCHEME } from "algosdk";
 import canonicalize from "canonicalize";
 import { FALCON_DET1024_PUBKEY_SIZE } from "falcon-1024";
@@ -403,24 +401,15 @@ export default class LuteData {
         }
       } else if (acct?.slot != null) {
         this.stdSignData.hdPath = `m/44'/283'/${acct.slot}'/0/0`;
-        await this.store.getDevices();
-        const t = this.store.device.transport;
-        if (!t) throw Error("This browser does not support Ledger");
-        const hidOrUsb = t === "hid" ? TransportWebHID : TransportWebUSB;
-        let transport;
-        const firstDevice = this.store.device.list[0] as HIDDevice & USBDevice;
-        if (firstDevice && !this.store.ledgerSelect) {
-          transport = await hidOrUsb.open(firstDevice);
-        } else {
-          this.store.device.showSelector = true;
-          const device = await selectDevice();
-          this.store.device.showSelector = false;
-          transport = await hidOrUsb.open(device);
+        const transport = await connectLedger();
+        try {
+          const algoApp = new AlgorandApp(transport);
+          this.store.setSnackbar("Review on Ledger...", "info", -1);
+          const resp = await algoApp.signData(this.stdSignData, this.metadata);
+          signature = resp.signature;
+        } finally {
+          await transport.close();
         }
-        const algoApp = new AlgorandApp(transport);
-        this.store.setSnackbar("Review on Ledger...", "info", -1);
-        const resp = await algoApp.signData(this.stdSignData, this.metadata);
-        signature = resp.signature;
       } else {
         const ctx = new SignContext(password);
         try {

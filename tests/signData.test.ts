@@ -29,8 +29,6 @@ vi.mock("@/utils", () => ({
   selectDevice: async () => undefined,
   sendOrPostMessage: (m: any) => posted.push(m),
 }));
-vi.mock("@ledgerhq/hw-transport-webhid", () => ({ default: {} }));
-vi.mock("@ledgerhq/hw-transport-webusb", () => ({ default: {} }));
 vi.mock("ledger-algorand-js", () => ({ AlgorandApp: class {} }));
 
 (globalThis as any).window ??= { close() {} };

@@ -1,12 +1,13 @@
 import LuteTxns from "@/classes/LuteTxns";
 import Airgap from "@/services/Airgap";
+import {
+  connectLedger,
+  type LedgerConnection,
+} from "@/services/LedgerTransport";
 import Signer, { SignContext } from "@/services/Signer";
 import type { AccountInfo, LuteMsig, WalletTransaction } from "@/types";
-import { selectDevice } from "@/utils";
 import { priceTxns } from "@/utils/simulateFees";
 import { findSigner } from "@/utils/findSigner";
-import TransportWebHID from "@ledgerhq/hw-transport-webhid";
-import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
 import {
   appendSignRawMultisigSignature,
   createMultisigTransaction,
@@ -73,8 +74,8 @@ export async function signer(
   msig?: LuteMsig,
   options: { dapp?: boolean } = {}
 ) {
-  let transport;
-  let algoApp;
+  let transport: LedgerConnection | undefined;
+  let algoApp: AlgorandApp | undefined;
   // One per request so each secret is decrypted once per group; zeroed in finally.
   const ctx = new SignContext(password);
   try {
@@ -108,21 +109,7 @@ export async function signer(
         signed.set(idx, stxn.blob);
         continue;
       } else if (acct.slot != null && !acct.seedId) {
-        if (!transport) {
-          await store.getDevices();
-          const t = store.device.transport;
-          if (!t) throw Error("This browser does not support Ledger");
-          const hidOrUsb = t === "hid" ? TransportWebHID : TransportWebUSB;
-          const firstDevice = store.device.list[0] as HIDDevice & USBDevice;
-          if (firstDevice && !store.ledgerSelect) {
-            transport = await hidOrUsb.open(firstDevice);
-          } else {
-            store.device.showSelector = true;
-            const device = await selectDevice();
-            store.device.showSelector = false;
-            transport = await hidOrUsb.open(device);
-          }
-        }
+        if (!transport) transport = await connectLedger();
         if (!algoApp) algoApp = new AlgorandApp(transport);
         sig = await ledgerSign(txn, algoApp, acct.slot);
       } else {

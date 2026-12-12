@@ -28,8 +28,6 @@ vi.mock("@/services/Signer", async () => {
     hotSign: vi.fn(),
   };
 });
-vi.mock("@ledgerhq/hw-transport-webhid", () => ({ default: {} }));
-vi.mock("@ledgerhq/hw-transport-webusb", () => ({ default: {} }));
 vi.mock("ledger-algorand-js", () => ({ AlgorandApp: class {} }));
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("@/router", () => ({ default: router }));

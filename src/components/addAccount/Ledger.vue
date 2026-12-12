@@ -32,10 +32,9 @@ import { set } from "@/dbLute";
 import Algo, { getAuthAccts } from "@/services/Algo";
 import type { AccountSubs } from "@/types";
 import { deepClone, selectDevice } from "@/utils";
-import { LEDGER_ALLOWED } from "@/utils/ledgerAccess";
+import { openLedger } from "@/services/LedgerTransport";
+import { LEDGER_ALLOWED, requestLedger } from "@/utils/ledgerAccess";
 import { openPermissionsPage } from "@/utils/permissionsPage";
-import TransportWebHID from "@ledgerhq/hw-transport-webhid";
-import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
 import { AlgorandApp } from "ledger-algorand-js";
 
 const store = useAppStore();
@@ -43,8 +42,8 @@ const loading = ref(false);
 const accounts = ref<AccountSubs[]>([]);
 // `connect`: no device granted yet; `select`: picking among granted ones.
 const step = ref<"connect" | "select" | "accounts">("accounts");
-// The extension's device, kept to read further accounts from it.
-let device: (HIDDevice & USBDevice) | undefined;
+// The device picked, kept to read further accounts from it.
+let device: HIDDevice | USBDevice | undefined;
 let unmounted = false;
 
 const emit = defineEmits(["close"]);
@@ -82,9 +81,15 @@ function retry() {
  * the extension has no device granted (and shows how to grant one).
  */
 async function openTransport(t: "hid" | "usb") {
-  const hidOrUsb = t === "hid" ? TransportWebHID : TransportWebUSB;
-  if (store.isWeb) {
-    return store.ledgerSelect ? hidOrUsb.request() : hidOrUsb.create();
+  if (!device && store.isWeb) {
+    // The first granted device, unless the user always picks; the browser's
+    // chooser when there is none.
+    if (!store.ledgerSelect) {
+      await store.getDevices();
+      device = store.device.list[0];
+    }
+    device ??= await requestLedger(t);
+    if (!device) throw Error("No Ledger was chosen.");
   }
   if (!device) {
     await store.getDevices();
@@ -103,7 +108,7 @@ async function openTransport(t: "hid" | "usb") {
     }
   }
   step.value = "accounts";
-  return hidOrUsb.open(device);
+  return openLedger(device);
 }
 
 async function getLedgerAddresses(startIndex: number) {
