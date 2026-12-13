@@ -6,9 +6,8 @@
     </v-card-text>
     <template v-else-if="state === 'denied'">
       <v-card-text>
-        The camera was not allowed. To allow it, click the camera icon or
-        the icon left of the address bar, set Camera to Allow, and try again
-        here.
+        The camera was not allowed. To allow it, click the camera icon or the
+        icon left of the address bar, set Camera to Allow, and try again here.
         <template v-if="isFirefox">
           If Firefox no longer asks, open its Settings, then Privacy &amp;
           Security, then Permissions: Camera, and remove Lute's entry.
@@ -21,9 +20,9 @@
     </template>
     <template v-else>
       <v-card-text>
-        Lute needs the camera to read the codes your phone shows. The
-        browser can ask for it only in a tab like this one. Once allowed,
-        Lute uses it only while it is reading a code.
+        Lute needs the camera to read the codes your phone shows. The browser
+        can ask for it only in a tab like this one. Once allowed, Lute uses it
+        only while it is reading a code.
       </v-card-text>
       <v-card-actions>
         <v-btn
@@ -34,9 +33,7 @@
         />
       </v-card-actions>
     </template>
-    <v-card-text v-if="error" class="text-error pt-0">{{
-      error
-    }}</v-card-text>
+    <v-card-text v-if="error" class="text-error pt-0">{{ error }}</v-card-text>
   </v-card>
 </template>
 

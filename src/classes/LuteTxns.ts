@@ -82,8 +82,9 @@ export default class LuteTxns {
     const message = {
       action: "error",
       // The package's errors carry a string code; ARC-27 needs a number.
-      // A file or request the package refuses is invalid input.
-      // Every error a dapp gets carries a code: 4300 when none was given.
+      // ARC-1 has no code for a general failure: it defines rejecting a
+      // request as throwing 4300, so that is what any error without its
+      // own code (4001, 4100, 4201...) is sent as, a refused file included.
       code:
         err instanceof FormatError || typeof err.cause !== "number"
           ? 4300
