@@ -654,13 +654,19 @@ describe("sign-in bytes that read as a program authorization", () => {
     return out;
   }
 
-  it.each(["Program", "MsigProgram", "ProgData"])("refuses %s", (prefix) => {
-    expect(refusedSignDataPrefix(startingWith(prefix))).toBe(prefix);
-  });
+  it.each(["Program", "PQProgram", "MsigProgram", "ProgData"])(
+    "refuses %s",
+    (prefix) => {
+      expect(refusedSignDataPrefix(startingWith(prefix))).toBe(prefix);
+    }
+  );
 
-  it.each(["TX", "MX", "Progra", "program"])("accepts %s", (prefix) => {
-    expect(refusedSignDataPrefix(startingWith(prefix))).toBeUndefined();
-  });
+  it.each(["TX", "MX", "Progra", "program", "PQProgra"])(
+    "accepts %s",
+    (prefix) => {
+      expect(refusedSignDataPrefix(startingWith(prefix))).toBeUndefined();
+    }
+  );
 
   it("accepts random bytes", () => {
     for (let i = 0; i < 100; i++)
