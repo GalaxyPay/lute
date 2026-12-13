@@ -152,7 +152,6 @@
 // request signed in a window whose send did not go through needs no file:
 // Lute kept the signed group, and lists it here to send or discard.
 import QrScan from "@/components/airgap/QrScan.vue";
-import { scanErrorMessage } from "@/services/Airgap";
 import {
   checkSigned,
   forgetRequest,
@@ -160,9 +159,14 @@ import {
 } from "@/services/AirgapPending";
 import Algo from "@/services/Algo";
 import type { AccountInfo, StoredAirgapRequest } from "@/types";
-import { formatTxn } from "@/utils/formatTxn";
+import {
+  describeSigned,
+  finishErrorMessage,
+  sendKept,
+  summarizeSigned,
+  type ShownTxn,
+} from "@/utils/finishAirgap";
 import { send } from "@/utils/send";
-import { FormatError } from "@galaxypay/lute-airgap/format";
 import { readFileBytes } from "@galaxypay/lute-airgap/web";
 import {
   mdiClose,
@@ -171,7 +175,6 @@ import {
   mdiSend,
   mdiUpload,
 } from "@mdi/js";
-import { decodeSignedTransaction, type modelsv2 } from "algosdk";
 
 const props = defineProps<{ account?: AccountInfo }>();
 const emit = defineEmits(["close"]);
@@ -188,7 +191,7 @@ const open = ref<number>();
 const matched = ref<{
   stored: StoredAirgapRequest;
   blobs: Uint8Array[];
-  txns: (ReturnType<typeof formatTxn> & { unit: string })[];
+  txns: ShownTxn[];
 }>();
 // The requests signed already, in a window whose send did not go through:
 // Lute still has each signed group, checked when it arrived.
@@ -222,7 +225,10 @@ watch(
       open.value = here.length;
       ready.value = here
         .filter((r) => r.signed)
-        .map((stored) => ({ stored, summary: summarize(stored.signed!) }));
+        .map((stored) => ({
+          stored,
+          summary: summarizeSigned(stored.signed!),
+        }));
     } catch (err: any) {
       console.error(err);
       error.value = err.message;
@@ -230,21 +236,6 @@ watch(
   },
   { immediate: true }
 );
-
-/** One line naming a signed group in the list; show() gives the detail. */
-function summarize(blobs: Uint8Array[]) {
-  try {
-    const first = formatTxn(
-      decodeSignedTransaction(blobs[0]!).txn,
-      undefined,
-      ""
-    );
-    const more = blobs.length > 1 ? ` and ${blobs.length - 1} more` : "";
-    return `${first.type} from ${first.from}${more}`;
-  } catch {
-    return "Signed request";
-  }
-}
 
 /** Opens a listed request for review. Nothing is sent until confirmed. */
 async function pick(stored: StoredAirgapRequest) {
@@ -297,10 +288,7 @@ async function finish(contents: Uint8Array, scanned: boolean) {
     await show(await checkSigned(contents, store.networkName, await round()));
   } catch (err: any) {
     console.error(err);
-    error.value =
-      scanned && !(err instanceof FormatError && err.code === "wrong-request")
-        ? scanErrorMessage(err, "signed")
-        : err.message;
+    error.value = finishErrorMessage(err, scanned);
   } finally {
     busy.value = false;
   }
@@ -311,27 +299,10 @@ async function show(checked: {
   stored: StoredAirgapRequest;
   blobs: Uint8Array[];
 }) {
-  const unit = store.isVoi ? "VOI" : "ALGO";
-  const txns = await Promise.all(
-    checked.blobs.map(async (blob) => {
-      const txn = decodeSignedTransaction(blob).txn;
-      const id = txn.assetTransfer?.assetIndex;
-      let asset: modelsv2.Asset | undefined;
-      if (id != null) {
-        try {
-          asset = await Algo.algod.getAssetByID(id).do();
-        } catch {
-          // Shown by id below, with the raw amount.
-        }
-      }
-      const f = formatTxn(txn, asset, unit);
-      return {
-        ...f,
-        amount:
-          id != null && !asset ? String(txn.assetTransfer!.amount) : f.amount,
-        unit: id == null ? unit : (f.asset ?? `base units of asset ${id}`),
-      };
-    })
+  const txns = await describeSigned(
+    checked.blobs,
+    store.isVoi ? "VOI" : "ALGO",
+    (id) => Algo.algod.getAssetByID(id).do()
   );
   matched.value = { ...checked, txns };
 }
@@ -343,22 +314,20 @@ async function sendMatched() {
   busy.value = true;
   try {
     store.overlay = true;
-    await send(m.blobs);
-    await forgetRequest(m.stored.id);
-    gone(m.stored.id);
-    // Stays open while other requests are still waiting.
-    if (!open.value) close();
-  } catch (err: any) {
-    console.error(err);
-    if (/already in ledger/i.test(String(err?.message))) {
-      // Sent before, from the window that made it or from here.
-      await forgetRequest(m.stored.id).catch(() => {});
-      gone(m.stored.id);
-      error.value = "This request has already been sent.";
-    } else {
+    const outcome = await sendKept(m.stored.id, m.blobs, send, forgetRequest);
+    if (outcome.kind === "failed") {
       // Still kept: the same file can be tried again.
-      error.value = `Could not send: ${err.message}`;
+      error.value = outcome.message;
+      return;
     }
+    gone(m.stored.id);
+    if (outcome.kind === "already-sent") error.value = outcome.message;
+    // Stays open while other requests are still waiting.
+    else if (!open.value) close();
+  } catch (err: any) {
+    // The request was sent, but forgetting it failed.
+    console.error(err);
+    error.value = err.message;
   } finally {
     busy.value = false;
   }
