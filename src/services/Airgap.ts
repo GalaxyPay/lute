@@ -3,11 +3,13 @@
  * and its checks come from @galaxypay/lute-airgap; Lute adds its asset
  * lookup and Falcon verifier, puts the open request in the store for
  * AirgapExchange to show, keeps the requests it starts itself (see
- * AirgapPending), and turns the device's accounts into Lute accounts.
+ * AirgapPending) until they are sent or the user cancels them, and turns
+ * the device's accounts into Lute accounts.
  */
 import {
   forgetRequest,
   keepRequest,
+  signedRequest,
   verifyFalcon,
 } from "@/services/AirgapPending";
 import HdWallet from "@/services/HdWallet";
@@ -67,9 +69,13 @@ export function checkAirgapSize(count: number) {
  * signs it; every other transaction travels as context only. The package
  * verifies every signature that comes back, Falcon ones included.
  *
- * With `keep`, the request is also stored until it settles, so that the
- * user can finish it from the signed file if this window goes away first.
- * Only for a request Lute made itself, whose group the device signs whole.
+ * With `keep`, the request is also stored, so that the user can finish it
+ * from the signed file if this window goes away first or the send fails.
+ * It is forgotten when the user cancels it here (see cancel), when its
+ * transactions are sent (see AirgapPending's forgetSent) or when it
+ * expires; not when this window unloads, and not when the signature
+ * arrives. Only for a request Lute made itself, whose group the device
+ * signs whole.
  *
  * Resolves with the signed blobs by index. Rejects with ARC-1's 4001 if the
  * user cancels.
@@ -95,6 +101,7 @@ async function signTxns(
       console.error(err)
     );
   }
+  if (options.keep) kept.add(request.id);
   store.airgap = request;
   try {
     const blobs = await request.result;
@@ -102,12 +109,21 @@ async function signTxns(
     blobs.forEach((b, i) => {
       if (b) out.set(i, b);
     });
+    // Whoever sends these transactions can now forget the request; until
+    // then the signed group is kept with it.
+    if (options.keep)
+      await signedRequest(request.id, group, blobs as Uint8Array[]).catch(
+        (err) => console.error(err)
+      );
     return out;
   } finally {
     store.airgap = undefined;
-    if (options.keep) forgetRequest(request.id).catch(() => {});
+    kept.delete(request.id);
   }
 }
+
+/** Ids of the open requests that are also kept in IndexedDB. */
+const kept = new Set<string>();
 
 /**
  * Sends an ARC-60 sign-in out for signing and waits for the signature. The
@@ -143,9 +159,28 @@ async function signData(
   }
 }
 
-/** Gives up on the request that is out, if there is one. */
+/**
+ * Gives up on the request that is out, if there is one, because the user
+ * said so (Cancel, or closing the dialog). A kept request is forgotten:
+ * the user does not want it finished later.
+ */
 function cancel() {
-  useAppStore().airgap?.cancel();
+  const request = useAppStore().airgap;
+  if (!request) return;
+  if (kept.has(request.id))
+    forgetRequest(request.id).catch((err) => console.error(err));
+  request.cancel();
+}
+
+/**
+ * For a window that is going away (a reload, the popup losing focus). A
+ * request that is kept stays kept, and is left open: the window takes it
+ * along, and the user finishes it from the signed file. Any other request
+ * is abandoned, as its answer has nowhere to go.
+ */
+function unload() {
+  const request = useAppStore().airgap;
+  if (request && !kept.has(request.id)) request.cancel();
 }
 
 /**
@@ -264,6 +299,7 @@ const Airgap = {
   checkAirgapSize,
   signData,
   cancel,
+  unload,
   readAccounts,
   toLuteAccount,
   alreadyInWallet,

@@ -109,7 +109,7 @@ import Signer from "@/services/Signer";
 import type { AccountInfo } from "@/types";
 import { signingAddr } from "@/utils/signingAddr";
 import {
-  isFromOpener,
+  requestGate,
   postReady,
   resetSidePanel,
   sendOrPostMessage,
@@ -203,12 +203,13 @@ async function ready() {
   }
 }
 
-function messageHandler(event: any) {
-  if (store.isWeb && !isFromOpener(event)) return;
-  if (event.data?.action === "sign") {
-    luteTxns.value = new LuteTxns(event.data.txns, tabId);
-    beginHandler();
-  }
+// The first "sign" from the requesting dapp is the request; see requestGate.
+const accept = requestGate("sign");
+
+function messageHandler(event: any, sender?: any) {
+  if (!accept(event, { isWeb: store.isWeb, sender, tabId })) return;
+  luteTxns.value = new LuteTxns(event.data.txns, tabId);
+  beginHandler();
 }
 
 async function beginHandler() {
@@ -289,7 +290,7 @@ async function handlePass(success: boolean, pass: string) {
 }
 
 window.onbeforeunload = () => {
-  Airgap.cancel();
+  Airgap.unload();
   // Closed by the window's own X: still give the dapp the reason.
   if (luteTxns.value.signerError && !luteTxns.value.finished)
     return luteTxns.value.rejectUnsignable();

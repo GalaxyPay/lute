@@ -8,8 +8,11 @@ import type { AccountInfo, LuteAccount } from "@/types";
 import {
   checkSigned,
   forgetRequest,
+  forgetSent,
   pendingRequests,
+  pruneRequests,
 } from "@/services/AirgapPending";
+import { buildAcctInfo } from "@/utils/acctInfo";
 import {
   addSignatures,
   buildAccountsFile,
@@ -446,7 +449,7 @@ describe("Airgap requests Lute started itself", () => {
     });
   }
 
-  it("are kept while out and forgotten once answered", async () => {
+  it("are kept while out, and after signing until the group is sent", async () => {
     useEd();
     const txn = pay(edAddr, 5);
     const pending = signer([txn], undefined, undefined, undefined, undefined, {
@@ -464,7 +467,111 @@ describe("Airgap requests Lute started itself", () => {
     ]);
     await request.submit(await deviceSigns(request));
     await pending;
-    await vi.waitFor(async () => expect(await pendingRequests()).toEqual([]));
+    // Signed but not sent: a failed send can still be finished, from the
+    // signed group kept with the request.
+    expect(await pendingRequests()).toEqual([
+      expect.objectContaining({
+        id: request.id,
+        signed: [txn.signTxn(ed.sk)],
+      }),
+    ]);
+    // The node accepting some other group changes nothing.
+    await forgetSent(pay(edAddr, 6).txID());
+    expect(await pendingRequests()).toHaveLength(1);
+    // The node accepted this one: done with.
+    await forgetSent(txn.txID());
+    expect(await pendingRequests()).toEqual([]);
+  });
+
+  it("stay kept and open when the window unloads", async () => {
+    useEd();
+    const txn = pay(edAddr, 5);
+    let settled = false;
+    const pending = signer([txn], undefined, undefined, undefined, undefined, {
+      dapp: false,
+    }).finally(() => (settled = true));
+    const request = await nextRequest();
+    // What SignView's beforeunload handler runs.
+    Airgap.unload();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toBe(false);
+    expect(await pendingRequests()).toHaveLength(1);
+    // The window is gone; the signed file still finds its request.
+    const { stored } = await checkSigned(
+      await deviceSigns(request),
+      "TestNet",
+      900n
+    );
+    expect(stored.id).toBe(request.id);
+    Airgap.cancel();
+    await expect(pending).rejects.toMatchObject({ cause: 4001 });
+  });
+
+  it("abandon a dApp's request when the window unloads", async () => {
+    useEd();
+    const dapp = signer([pay(edAddr, 5)]);
+    await nextRequest();
+    Airgap.unload();
+    await expect(dapp).rejects.toMatchObject({ cause: 4001 });
+    expect(store.airgap).toBeUndefined();
+  });
+
+  it("are not kept when the signer is not the sender's own authorizer", async () => {
+    // A multi-sig member signing its share: the sender is the multi-sig
+    // account, and the member's signature alone cannot be sent.
+    useEd();
+    const msigAddr = generateAccount().addr.toString();
+    const pending = signer(
+      [pay(msigAddr, 5)],
+      undefined,
+      [edAddr],
+      undefined,
+      undefined,
+      { dapp: false }
+    );
+    await nextRequest();
+    expect(await pendingRequests()).toEqual([]);
+    Airgap.cancel();
+    await expect(pending).rejects.toBeDefined();
+
+    // A sender rekeyed on chain to the Airgap account is its to send.
+    Object.assign(store, {
+      info: [{ address: msigAddr, authAddr: edAddr }],
+    });
+    const rekeyed = signer(
+      [pay(msigAddr, 5)],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { dapp: false }
+    );
+    await nextRequest();
+    expect(await pendingRequests()).toHaveLength(1);
+    Airgap.cancel();
+    await expect(rekeyed).rejects.toBeDefined();
+  });
+
+  it("are pruned once expired", async () => {
+    useEd();
+    const out = Airgap.signTxns([pay(edAddr, 1)], new Map([[0, edAddr]]), {
+      keep: true,
+    }).catch(() => {});
+    await nextRequest();
+    await pruneRequests("TestNet", async () => 1000n);
+    expect(await pendingRequests()).toHaveLength(1);
+    // Nothing kept on this network: the node is not asked for its round.
+    const round = vi.fn(async () => 5000n);
+    await pruneRequests("MainNet", round);
+    expect(round).not.toHaveBeenCalled();
+    expect(await pendingRequests()).toHaveLength(1);
+    // No round to be had: the request stays until its age expires it.
+    await pruneRequests("TestNet", async () => undefined);
+    expect(await pendingRequests()).toHaveLength(1);
+    await pruneRequests("TestNet", async () => 1001n);
+    expect(await pendingRequests()).toEqual([]);
+    Airgap.cancel();
+    await out;
   });
 
   it("are forgotten on cancel", async () => {
@@ -517,6 +624,7 @@ describe("Airgap requests Lute started itself", () => {
     void Airgap.signTxns(group, signers, { keep: true });
     const request = await nextRequest();
     const signed = await deviceSigns(request);
+    Airgap.unload();
     store.airgap = undefined;
 
     const { stored, blobs } = await checkSigned(signed, "TestNet", 900n);
@@ -601,6 +709,62 @@ describe("signerAddrOf", () => {
     const stxn = decodeSignedTransaction((await pending)[0]!);
     expect(stxn.sgnr?.toString()).toBe(a);
     expect(stxn.txn.sender.toString()).toBe(s);
+  });
+
+  it("uses the authorizer's own key type when it is rekeyed to another kind (S to A to B)", async () => {
+    // A is on Airgap and B is a hot key, then the other way around. The
+    // list shows A as a rekey row under B, carrying B's key type; signing
+    // for S must use A's own.
+    const s = generateAccount().addr.toString();
+    const b = generateAccount().addr.toString();
+    const state = (accounts: LuteAccount[], keys: string[]) => {
+      const st = {
+        ...empty,
+        keys,
+        accounts,
+        info: [
+          { address: s, authAddr: edAddr },
+          { address: edAddr, authAddr: b },
+          { address: b },
+        ] as any,
+        nsObj: {},
+        signingData: false,
+        networkName: "TestNet",
+        hotWallet: true,
+      };
+      Object.assign(store, st, { acctInfo: buildAcctInfo(st) });
+    };
+
+    state([{ addr: b }, { addr: edAddr, airgap: "algo25" }], [b]);
+    const aRow = store.acctInfo.find((r) => r.addr === edAddr)!;
+    // As listed: under B, with B's hot key.
+    expect(aRow).toMatchObject({ subType: "rekey", secret: "legacy-key" });
+    expect(aRow.airgap).toBeUndefined();
+    const pending = signer([pay(s, 5)]);
+    const request = await nextRequest();
+    expect(request.file.txns.map((t) => t.signer)).toEqual([edAddr]);
+    await request.submit(await deviceSigns(request));
+    expect(decodeSignedTransaction((await pending)[0]!).sgnr?.toString()).toBe(
+      edAddr
+    );
+
+    // The reverse: A holds a hot key here and is rekeyed to an Airgap
+    // account. Nothing goes to the device; A's own key is asked for.
+    state([{ addr: b, airgap: "algo25" }, { addr: edAddr }], [edAddr]);
+    expect(store.acctInfo.find((r) => r.addr === edAddr)).toMatchObject({
+      subType: "rekey",
+      airgap: "algo25",
+    });
+    const hot = signer([pay(s, 5)]).catch((err) => err);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(store.airgap).toBeUndefined();
+    // Not an Airgap request: it went to the hot signer (no key in this test).
+    expect(await hot).toBeInstanceOf(Error);
+
+    // A watched only: Lute has no key of A's, whatever B can sign.
+    state([{ addr: b, airgap: "algo25" }, { addr: edAddr }], []);
+    await expect(signer([pay(s, 5)])).rejects.toMatchObject({ cause: 4100 });
+    Object.assign(store, empty);
   });
 
   it("names a multi-sig member as the member", () => {

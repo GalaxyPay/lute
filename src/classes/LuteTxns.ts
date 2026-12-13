@@ -7,6 +7,7 @@ import { findSigner } from "@/utils/findSigner";
 import { findNetwork } from "@/utils/networks";
 import { signer } from "@/utils/signers";
 import { FormatError } from "@galaxypay/lute-airgap/format";
+import { toRaw } from "vue";
 import {
   AtomicTransactionComposer,
   type BoxReference,
@@ -82,7 +83,11 @@ export default class LuteTxns {
       action: "error",
       // The package's errors carry a string code; ARC-27 needs a number.
       // A file or request the package refuses is invalid input.
-      code: err instanceof FormatError ? 4300 : err.cause,
+      // Every error a dapp gets carries a code: 4300 when none was given.
+      code:
+        err instanceof FormatError || typeof err.cause !== "number"
+          ? 4300
+          : err.cause,
       message: err.message,
       debug: this.store.debug,
     };
@@ -449,8 +454,8 @@ export default class LuteTxns {
           this.txns.map((txn) => txn.authAddr),
           password,
           this.msig,
-          // In-app requests set store.luteTxns; a dApp's never do.
-          { dapp: !this.store.luteTxns }
+          // Only the request the in-app dialog is showing is Lute's own.
+          { dapp: toRaw(this.store.luteTxns) !== toRaw(this) }
         );
         signerResponse.forEach((arr, ix) => {
           signedTxns[indexesToSign[ix]!] = arr;

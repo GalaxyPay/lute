@@ -249,6 +249,25 @@ describe("sign", () => {
   it("tells the signer whether the request is a dApp's", async () => {
     await (await validated([wtxn(pay())])).sign();
     expect(signer.mock.calls[0]![5]).toEqual({ dapp: true });
+    // Another in-app request being open does not make this one Lute's own.
+    signer.mockClear();
+    posted.length = 0;
+    const other = await validated([wtxn(pay())]);
+    testStore.luteTxns = { ...other } as any;
+    await other.sign().catch(() => {});
+    expect(signer.mock.calls[0]![5]).toEqual({ dapp: true });
+  });
+
+  it("gives every error a code", async () => {
+    signer.mockRejectedValueOnce(Error("no cause given"));
+    const lt = await validated([wtxn(pay())]);
+    await lt.sign();
+    expect(lastError()).toMatchObject({ action: "error", code: 4300 });
+    posted.length = 0;
+    signer.mockRejectedValueOnce(Error("nope", { cause: 4100 }));
+    const lt2 = await validated([wtxn(pay())]);
+    await lt2.sign();
+    expect(lastError()).toMatchObject({ action: "error", code: 4100 });
   });
 
   it("reports a file the Airgap package refuses as invalid input", async () => {

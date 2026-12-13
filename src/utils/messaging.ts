@@ -44,6 +44,32 @@ export function isFromOpener(event: MessageEvent): boolean {
 }
 
 /**
+ * Decides which inbound message is the one request a signing window acts
+ * on. A window reviews one request: the first `action` message from the
+ * dapp that opened it. Anything later is dropped, so a dapp cannot swap the
+ * request while the user is reading it. In web mode the dapp is the opener
+ * (see isFromOpener); in the extension it is the content script of the tab
+ * the panel was opened for, and a message from any other tab or from
+ * another extension page is dropped.
+ */
+export function requestGate(action: string) {
+  let taken = false;
+  return function accept(
+    event: any,
+    from: { isWeb: boolean; sender?: { tab?: { id?: number } }; tabId?: number }
+  ): boolean {
+    if (from.isWeb) {
+      if (!isFromOpener(event)) return false;
+    } else if (!from.tabId || from.sender?.tab?.id !== from.tabId) {
+      return false;
+    }
+    if (event?.data?.action !== action || taken) return false;
+    taken = true;
+    return true;
+  };
+}
+
+/**
  * Why a web-mode popup cannot complete its request, so the user is told
  * instead of being left with a dead page.
  * - "missing": there is no opener to reply to. Either the dapp sends

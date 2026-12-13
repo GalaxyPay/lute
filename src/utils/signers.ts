@@ -9,6 +9,7 @@ import Signer, { SignContext } from "@/services/Signer";
 import type { AccountInfo, LuteMsig, WalletTransaction } from "@/types";
 import { priceTxns } from "@/utils/simulateFees";
 import { findSigner } from "@/utils/findSigner";
+import { signingAddr } from "@/utils/signingAddr";
 import {
   appendSignRawMultisigSignature,
   createMultisigTransaction,
@@ -92,7 +93,9 @@ export async function signer(
     for (const [idx, acct] of signerOf) {
       if (!acct.airgap) continue;
       if (msig?.bypass && acct.airgap === "falcon25")
-        throw Error("A Falcon key cannot sign for a multi-sig");
+        throw Error("A Falcon key cannot sign for a multi-sig", {
+          cause: 4300,
+        });
       offline.set(idx, signerAddrOf(acct, msig));
     }
     if (offline.size) Airgap.checkAirgapSize(txnGroup.length);
@@ -128,21 +131,35 @@ export async function signer(
     if (offline.size) {
       // The device is shown the whole group, including what it does not sign.
       // Kept only when the device's signatures alone make the group
-      // sendable: no local or multi-sig signatures to add afterwards.
+      // sendable: no local or multi-sig signatures to add afterwards, and
+      // each signed by the key the network expects for its sender. A
+      // multi-sig member signing its share for the ARC-55 app names itself
+      // for a multi-sig sender; those signatures cannot be sent as they are.
       const keep =
         options.dapp === false &&
         !msig?.bypass &&
-        offline.size === txnGroup.length;
+        offline.size === txnGroup.length &&
+        txnGroup.every(
+          (txn, idx) =>
+            offline.get(idx) ===
+            signingAddr(txn, undefined, undefined, store.info)
+        );
       const airgap = await Airgap.signTxns(txnGroup, offline, { keep });
       for (const idx of offline.keys()) {
         const blob = airgap.get(idx);
-        if (!blob) throw Error("The airgapped device left a txn unsigned");
+        if (!blob)
+          throw Error("The airgapped device left a txn unsigned", {
+            cause: 4300,
+          });
         if (!msig?.bypass) {
           signed.set(idx, blob);
           continue;
         }
         const sig = decodeSignedTransaction(blob).sig;
-        if (!sig) throw Error("The airgapped device returned no signature");
+        if (!sig)
+          throw Error("The airgapped device returned no signature", {
+            cause: 4300,
+          });
         signed.set(idx, attachMsigSig(msig, txnGroup[idx]!, sig));
       }
     }

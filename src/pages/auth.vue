@@ -73,7 +73,7 @@ import LuteDataOld from "@/classes/LuteData.old";
 import Airgap from "@/services/Airgap";
 import Signer from "@/services/Signer";
 import {
-  isFromOpener,
+  requestGate,
   postReady,
   resetSidePanel,
   sendOrPostMessage,
@@ -116,42 +116,41 @@ async function ready() {
   }
 }
 
-async function messageHandler(event: any) {
-  if (store.isWeb) {
-    if (!isFromOpener(event)) return;
-    referrer = new URL(event.origin).host;
+// The first "data" from the requesting dapp is the request; see requestGate.
+const accept = requestGate("data");
+
+async function messageHandler(event: any, sender?: any) {
+  if (!accept(event, { isWeb: store.isWeb, sender, tabId })) return;
+  if (store.isWeb) referrer = new URL(event.origin).host;
+  store.signingData = true;
+  if (event.data.data) {
+    luteData.value = new LuteDataOld(
+      event.data.data,
+      event.data.metadata,
+      referrer,
+      tabId
+    );
+  } else {
+    const stdSignData = !store.isWeb
+      ? signDataUnsafe(event.data.stdSignData)
+      : event.data.stdSignData;
+    luteData.value = new LuteData(
+      stdSignData,
+      event.data.metadata,
+      referrer,
+      tabId
+    );
   }
-  if (event.data?.action === "data") {
-    store.signingData = true;
-    if (event.data.data) {
-      luteData.value = new LuteDataOld(
-        event.data.data,
-        event.data.metadata,
-        referrer,
-        tabId
-      );
-    } else {
-      const stdSignData = !store.isWeb
-        ? signDataUnsafe(event.data.stdSignData)
-        : event.data.stdSignData;
-      luteData.value = new LuteData(
-        stdSignData,
-        event.data.metadata,
-        referrer,
-        tabId
-      );
-    }
-    if (store.debug) {
-      console.log("[Lute Debug]", {
-        signData: luteData.value.stdSignData,
-        metadata: luteData.value.metadata,
-      });
-    }
-    await luteData.value.validate();
-    luteData.value.setNetwork();
-    msg = luteData.value.getMessage();
-    loading.value = false;
+  if (store.debug) {
+    console.log("[Lute Debug]", {
+      signData: luteData.value.stdSignData,
+      metadata: luteData.value.metadata,
+    });
   }
+  await luteData.value.validate();
+  luteData.value.setNetwork();
+  msg = luteData.value.getMessage();
+  loading.value = false;
 }
 
 async function trySign(pass?: string) {
@@ -187,7 +186,7 @@ async function handlePass(success: boolean, pass: string) {
 
 window.onbeforeunload = () => {
   // A sign-in out on an airgapped device is abandoned with the window.
-  Airgap.cancel();
+  Airgap.unload();
   // Closed by the window's own X: still give the dapp the reason.
   if (luteData.value?.signerError && !luteData.value.finished)
     return luteData.value.rejectUnsignable();

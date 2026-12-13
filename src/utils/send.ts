@@ -1,3 +1,4 @@
+import { forgetSent } from "@/services/AirgapPending";
 import Algo from "@/services/Algo";
 import { waitForConfirmation } from "algosdk";
 
@@ -8,6 +9,8 @@ export async function send(
   const store = useAppStore();
   try {
     const { txid } = await Algo.algod.sendRawTransaction(signedTxn).do();
+    // The node has it: an Airgap request kept for this group is done with.
+    forgetSent(txid).catch((err) => console.error(err));
     const res = await waitForConfirmation(Algo.algod, txid, 10);
     store.refresh++;
     store.setSnackbar(success, "success");

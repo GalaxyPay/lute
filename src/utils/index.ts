@@ -18,6 +18,7 @@ export {
   isFromOpener,
   postReady,
   referrerOrigin,
+  requestGate,
   resetSidePanel,
   sendOrPostMessage,
 } from "./messaging";

@@ -481,7 +481,7 @@ describe("SIWA on Lute Airgap", () => {
     expect(await dev.sign(toSign)).toEqual(resp.signature);
   });
 
-  it("names an xhd account's own path, as for a Ledger", async () => {
+  it("names an xhd account's own path to the device, not to the dapp", async () => {
     const { LuteData, env } = await setup();
     const dev = await deviceEd25519();
     await airgapRow(env, dev.addr, "xhd", { account: 2, index: 7 });
@@ -496,7 +496,8 @@ describe("SIWA on Lute Airgap", () => {
     expect(req.file.hdPath).toBe("m/44'/283'/2'/0/7");
     await req.submit(signedFile(req.file, await dev.sign(toSign)));
     expect(await signing).toBe(true);
-    expect(posted[0].signerResponse.hdPath).toBe("m/44'/283'/2'/0/7");
+    // The path is for the device; the dapp's answer does not carry it.
+    expect(posted[0].signerResponse.hdPath).toBeUndefined();
   });
 
   it("refuses an ed25519 signature that does not verify, and stays open", async () => {

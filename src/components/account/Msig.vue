@@ -357,9 +357,16 @@ async function sendSigs() {
     if (!app.value) throw Error("Invalid App");
     const appClient = Msig.getAppClient(app.value.info.id, signingAddr.value!);
     const grp = app.value!.groups[Number(signGroup.value?.nonce) - 1]!;
-    const sigs = signedTxns.value.map(
-      (t) => decodeSignedTransaction(t).sig || new Uint8Array(64)
-    ) as Uint8Array[];
+    // The ARC-55 app stores 64-byte ed25519 signatures. A Falcon member's
+    // has no place there: refuse it instead of storing zeros in its place.
+    const sigs = signedTxns.value.map((t) => {
+      const sig = decodeSignedTransaction(t).sig;
+      if (!sig)
+        throw Error(
+          "This account did not sign with an ed25519 key, which is the only kind a multi-sig takes."
+        );
+      return sig;
+    });
     const suggestedParams = await Algo.algod.getTransactionParams().do();
     const mbrIncrease = 2500 + 400 * (42 + 64 * grp.txns.length);
     const mbrPayment = makePaymentTxnWithSuggestedParamsFromObject({

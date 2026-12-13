@@ -437,6 +437,11 @@ export interface StoredAirgapRequest {
   lastValid: bigint;
   /** The network Lute was on, by name, to send it there. */
   network: string;
+  /**
+   * The signed group, once the device's file has come back and been
+   * checked, so a send that failed can be tried again without the file.
+   */
+  signed?: Uint8Array[];
 }
 
 interface KeystoreHeaderBase {

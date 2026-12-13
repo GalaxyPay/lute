@@ -325,7 +325,9 @@ export default class LuteData {
    *
    * The device refuses a derivation path that does not name its key. As on
    * a Ledger, Lute names the path itself: an HD account's own, and none for
-   * a phrase account, whose key no path describes.
+   * a phrase account, whose key no path describes. The path goes to the
+   * device only: the dapp's answer carries the request as the dapp sent it,
+   * not where in the user's wallet the key sits.
    */
   private async airgapSign(
     acct: AccountInfo,
@@ -333,7 +335,6 @@ export default class LuteData {
     signer: Uint8Array
   ) {
     const path = airgapHdPath(acct);
-    if (path) this.stdSignData.hdPath = `m/${path}`;
     const { requestId, scheme } = this.stdSignData;
     try {
       return await Airgap.signData(
@@ -400,12 +401,16 @@ export default class LuteData {
           ctx.dispose();
         }
       } else if (acct?.slot != null) {
-        this.stdSignData.hdPath = `m/44'/283'/${acct.slot}'/0/0`;
+        // For the Ledger only, as for an Airgap device: not sent back.
+        const forLedger = {
+          ...this.stdSignData,
+          hdPath: `m/44'/283'/${acct.slot}'/0/0`,
+        };
         const transport = await connectLedger();
         try {
           const algoApp = new AlgorandApp(transport);
           this.store.setSnackbar("Review on Ledger...", "info", -1);
-          const resp = await algoApp.signData(this.stdSignData, this.metadata);
+          const resp = await algoApp.signData(forLedger, this.metadata);
           signature = resp.signature;
         } finally {
           await transport.close();

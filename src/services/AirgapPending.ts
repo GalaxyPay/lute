@@ -6,6 +6,11 @@
  * from the account's menu by loading the signed file. A dApp's request is
  * never kept: its answer goes back to the dApp or nowhere.
  *
+ * A kept request is forgotten when the user cancels it, when its
+ * transactions are sent (forgetSent, which the send helper calls) or when
+ * it expires. It outlives the signature's arrival, so a send that fails
+ * can be tried again from the signed file.
+ *
  * The signed file is checked against the kept request exactly as an open
  * request checks it, by the package's matchSignedToRequest.
  */
@@ -84,6 +89,55 @@ export async function keepRequest(request: SigningRequest, network: string) {
 
 export async function forgetRequest(id: string) {
   await (await dbLute).delete(STORE, id);
+}
+
+/**
+ * Kept requests signed in this window and not yet seen sent, by the id of
+ * their first transaction: what the node returns when it accepts a group.
+ */
+const signed = new Map<string, string>();
+
+/**
+ * Notes that a kept request came back signed and checked, ready to send,
+ * and keeps the signed group with it: the stick's copy of the signed file
+ * is deleted once read, so this is what a failed send is retried from.
+ */
+export async function signedRequest(
+  id: string,
+  group: { txID(): string }[],
+  blobs: Uint8Array[]
+) {
+  if (group[0]) signed.set(group[0].txID(), id);
+  const db = await dbLute;
+  const stored: StoredAirgapRequest | undefined = await db.get(STORE, id);
+  if (stored) await db.put(STORE, { ...stored, signed: blobs });
+}
+
+/**
+ * Forgets the kept request whose group the node has just accepted, given
+ * the transaction id the node returned. Nothing happens for any other id.
+ */
+export async function forgetSent(txid: string) {
+  const id = signed.get(txid);
+  if (!id) return;
+  signed.delete(txid);
+  await forgetRequest(id);
+}
+
+/**
+ * Deletes the expired requests. Run at startup, so a request the user
+ * never came back for does not stay in the profile. Age alone is checked
+ * first, from what is stored; `currentRound` is asked for (a call to the
+ * node) only when a request for `network` is still kept, which for most
+ * users is never.
+ */
+export async function pruneRequests(
+  network: string,
+  currentRound: () => Promise<bigint | undefined>
+) {
+  const live = await pendingRequests();
+  if (!live.some((r) => r.network === network)) return;
+  await pendingRequests(network, await currentRound());
 }
 
 /**
