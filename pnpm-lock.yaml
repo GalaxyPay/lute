@@ -198,8 +198,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@galaxypay/lute-airgap':
-        specifier: ^0.5.0
-        version: 0.5.0(algosdk@3.9.0)
+        specifier: ^0.6.0
+        version: 0.6.0(algosdk@3.9.0)
       '@mdi/js':
         specifier: ^7.4.47
         version: 7.4.47
@@ -1098,8 +1098,8 @@ packages:
   '@fontsource-variable/geist@5.3.0':
     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
 
-  '@galaxypay/lute-airgap@0.5.0':
-    resolution: {integrity: sha512-0rw7u9+6sFjWiGFCDIldhg7eNVfT1HVuJYd02nkbVNOJsfEjmDuUDl4r7ybL+9QWacKiVo/95QO319vxYqAaDg==}
+  '@galaxypay/lute-airgap@0.6.0':
+    resolution: {integrity: sha512-qA3McocPbiu4NWoQnwozfm4JHpL4215/NniBTiLvTw8JD43qUfPvVmDrq83/Dvv4uit/Wf0jWFjJGKHLdgTU0Q==}
     peerDependencies:
       algosdk: ^3.9.0
 
@@ -5082,7 +5082,7 @@ snapshots:
 
   '@fontsource-variable/geist@5.3.0': {}
 
-  '@galaxypay/lute-airgap@0.5.0(algosdk@3.9.0)':
+  '@galaxypay/lute-airgap@0.6.0(algosdk@3.9.0)':
     dependencies:
       algosdk: 3.9.0
       qr: 0.7.2
