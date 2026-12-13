@@ -148,12 +148,7 @@
     </div>
     <v-card class="tabs-card">
       <v-tabs v-model="tab" class="detail-tabs" show-arrows>
-        <v-tab
-          v-for="t in tabs"
-          :key="t"
-          :text="t === TXNS && xs ? 'Txns' : t"
-          :value="t"
-        />
+        <v-tab v-for="t in tabs" :key="t" :text="tabText(t)" :value="t" />
       </v-tabs>
       <v-window v-model="tab">
         <v-window-item v-if="acct.appId" :value="MSIG">
@@ -164,6 +159,9 @@
         </v-window-item>
         <v-window-item v-if="acct" :value="TXNS">
           <txn-table :acct="acct" />
+        </v-window-item>
+        <v-window-item v-if="pending.length" :value="PENDING">
+          <pending-airgap :requests="pending" />
         </v-window-item>
         <v-window-item v-if="acct" :value="SEND">
           <send :acct="acct" />
@@ -198,10 +196,12 @@
 
 <script lang="ts" setup>
 import { airgapHdPath } from "@/services/Airgap";
+import { pendingRequests, pendingRevision } from "@/services/AirgapPending";
 import Algo from "@/services/Algo";
 import { algoValue, formatAlgoValue } from "@/services/Prices";
 import { swapSupported } from "@/services/Swap";
-import type { LuteAccount } from "@/types";
+import type { LuteAccount, StoredAirgapRequest } from "@/types";
+import { keptFor } from "@/utils/finishAirgap";
 import { set } from "@/dbLute";
 import { bigintToString, deepClone } from "@/utils";
 import {
@@ -223,6 +223,7 @@ const INBOX = "Inbox";
 const VAULT = "Vault";
 const HD = "HD";
 const SWAP = "Swap";
+const PENDING = "Pending";
 
 const MBR_TIP = `Your MBR increases with each asset and/or application you opt into.
 You can decrease your MBR by closing out of assets and applications.`;
@@ -297,6 +298,7 @@ const tabs = computed(() => {
   const val = [];
   if (acct.value?.appId) val.push(MSIG);
   val.push(ASSETS, TXNS);
+  if (pending.value.length) val.push(PENDING);
   if (acct.value?.xpub) val.push(HD);
   if (acct.value?.canSign || acct.value?.appId) {
     val.push(SEND);
@@ -307,7 +309,56 @@ const tabs = computed(() => {
   return val;
 });
 
+function tabText(t: string) {
+  if (t === TXNS && xs.value) return "Txns";
+  if (t === PENDING) return `${PENDING} (${pending.value.length})`;
+  return t;
+}
+
 const inboxInfo = ref<modelsv2.Account>();
+
+// Airgap requests from this account that Lute kept when the window that
+// started them went away (services/AirgapPending). Not the one this window
+// has open: the sign dialog is still showing it.
+const pending = ref<StoredAirgapRequest[]>([]);
+async function getPending() {
+  const network = store.networkName;
+  try {
+    let live = await pendingRequests();
+    // The node is asked for its round, to expire by lastValid, only when
+    // there is something on this network to expire.
+    if (live.some((r) => r.network === network)) {
+      const round = await Algo.algod
+        .status()
+        .do()
+        .then((s) => s.lastRound)
+        .catch(() => undefined);
+      live = await pendingRequests(network, round);
+    }
+    pending.value = live
+      .filter(
+        (r) =>
+          r.network === network &&
+          r.id !== store.airgap?.id &&
+          keptFor(r, props.addr)
+      )
+      .sort((a, b) => b.created.localeCompare(a.created));
+  } catch (err) {
+    console.error(err);
+    pending.value = [];
+  }
+}
+watch(
+  () => [
+    props.addr,
+    store.networkName,
+    store.refresh,
+    store.airgap?.id,
+    pendingRevision.value,
+  ],
+  getPending,
+  { immediate: true }
+);
 
 // Msig accounts store txns for their members instead of signing, and a
 // swap's quote expires long before that.
@@ -347,6 +398,12 @@ watch(
   },
   { immediate: true }
 );
+// Last: `tabs` reads state declared throughout the script.
+// A tab that goes away while open, as Pending once its last request is
+// sent, gives way to the account's assets.
+watch(tabs, (val) => {
+  if (!val.includes(tab.value) && tab.value !== MSIG) tab.value = ASSETS;
+});
 </script>
 
 <style scoped>

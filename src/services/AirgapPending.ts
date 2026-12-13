@@ -3,8 +3,8 @@
  * while they are out. The trip to the device can outlast the window that
  * started it: the extension's popup closes when it loses focus, and a tab
  * can be reloaded. With the request kept, the user can still finish it
- * from the account's menu by loading the signed file. A dApp's request is
- * never kept: its answer goes back to the dApp or nowhere.
+ * from the account's Pending tab by loading the signed file. A dApp's
+ * request is never kept: its answer goes back to the dApp or nowhere.
  *
  * A kept request is forgotten when the user cancels it, when its
  * transactions are sent (forgetSent, which the send helper calls) or when
@@ -24,8 +24,15 @@ import {
 } from "@galaxypay/lute-airgap/format";
 import type { SigningRequest } from "@galaxypay/lute-airgap/session";
 import { verifyCompressed } from "falcon-1024";
+import { ref } from "vue";
 
 const STORE = "airgap-requests";
+
+/**
+ * Bumped whenever the kept requests change in this window, so whatever
+ * lists them can read them again.
+ */
+export const pendingRevision = ref(0);
 
 /**
  * Any kept request older than this has expired whatever its network: a
@@ -66,10 +73,14 @@ export async function pendingRequests(
   const db = await dbLute;
   const all = await db.getAll(STORE);
   const live: StoredAirgapRequest[] = [];
+  let pruned = false;
   for (const r of all) {
-    if (expired(r, network, round)) await db.delete(STORE, r.id);
-    else live.push(r);
+    if (expired(r, network, round)) {
+      await db.delete(STORE, r.id);
+      pruned = true;
+    } else live.push(r);
   }
+  if (pruned) pendingRevision.value++;
   return live;
 }
 
@@ -85,10 +96,12 @@ export async function keepRequest(request: SigningRequest, network: string) {
     lastValid: request.lastValid,
     network,
   });
+  pendingRevision.value++;
 }
 
 export async function forgetRequest(id: string) {
   await (await dbLute).delete(STORE, id);
+  pendingRevision.value++;
 }
 
 /**
@@ -110,7 +123,10 @@ export async function signedRequest(
   if (group[0]) signed.set(group[0].txID(), id);
   const db = await dbLute;
   const stored: StoredAirgapRequest | undefined = await db.get(STORE, id);
-  if (stored) await db.put(STORE, { ...stored, signed: blobs });
+  if (stored) {
+    await db.put(STORE, { ...stored, signed: blobs });
+    pendingRevision.value++;
+  }
 }
 
 /**

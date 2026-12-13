@@ -1,30 +1,65 @@
 /**
- * The decisions of the "Finish a signed request" dialog
- * (components/airgap/FinishAirgapRequest.vue), kept apart from the
- * component so they can be tested: how a signed group is named and shown
- * for the user to check, what the user is told when a file is refused, and
- * what becomes of the kept request when it is sent.
+ * The decisions of an account's Pending tab
+ * (components/account/PendingAirgap.vue), kept apart from the component so
+ * they can be tested: which kept requests belong to the account, how a
+ * group is named and shown for the user to check, what the user is told
+ * when a file is refused, and what becomes of the kept request when it is
+ * sent.
  */
 import { scanErrorMessage } from "@/services/Airgap";
 import { formatTxn } from "@/utils/formatTxn";
-import { FormatError } from "@galaxypay/lute-airgap/format";
-import { decodeSignedTransaction, type modelsv2 } from "algosdk";
+import type { StoredAirgapRequest } from "@/types";
+import { FormatError, parseTxnsFile } from "@galaxypay/lute-airgap/format";
+import {
+  decodeSignedTransaction,
+  type modelsv2,
+  type Transaction,
+} from "algosdk";
 
 /** A transaction of a signed group, as the dialog lists it. */
 export type ShownTxn = ReturnType<typeof formatTxn> & { unit: string };
 
+/** One line naming a group: its first transaction and how many follow. */
+function summarize(txns: Transaction[]): string {
+  const first = formatTxn(txns[0]!, undefined, "");
+  const more = txns.length > 1 ? ` and ${txns.length - 1} more` : "";
+  return `${first.type} from ${first.from}${more}`;
+}
+
 /** One line naming a signed group in the list; describeSigned gives the detail. */
 export function summarizeSigned(blobs: Uint8Array[]): string {
   try {
-    const first = formatTxn(
-      decodeSignedTransaction(blobs[0]!).txn,
-      undefined,
-      ""
-    );
-    const more = blobs.length > 1 ? ` and ${blobs.length - 1} more` : "";
-    return `${first.type} from ${first.from}${more}`;
+    return summarize(blobs.map((b) => decodeSignedTransaction(b).txn));
   } catch {
     return "Signed request";
+  }
+}
+
+/**
+ * One line naming a kept request, signed or not: from the signed group
+ * when Lute has it, otherwise from the request file that went out.
+ */
+export function summarizeKept(stored: StoredAirgapRequest): string {
+  if (stored.signed) return summarizeSigned(stored.signed);
+  try {
+    return summarize(parseTxnsFile(stored.text).items.map((i) => i.txn));
+  } catch {
+    return "Airgap request";
+  }
+}
+
+/**
+ * Whether a kept request belongs on `addr`'s Pending tab: one of its
+ * transactions is sent from `addr`, or signed by it (a rekeyed account's
+ * auth address). A request that cannot be read belongs nowhere.
+ */
+export function keptFor(stored: StoredAirgapRequest, addr: string): boolean {
+  try {
+    return parseTxnsFile(stored.text).items.some(
+      (i) => i.txn.sender.toString() === addr || i.signer === addr
+    );
+  } catch {
+    return false;
   }
 }
 

@@ -187,11 +187,6 @@
                     :href="store.network.explorer + '/account/' + item.addr"
                     target="_blank"
                   />
-                  <v-list-item
-                    v-if="item.airgap"
-                    title="Finish a signed request"
-                    @click="finishAcct = item"
-                  />
                   <template v-if="!item.subType">
                     <v-list-item
                       v-if="store.accounts.length > 1"
@@ -280,10 +275,6 @@
   <add-account-dialog :visible="showAdd" @close="showAdd = false" />
   <export-mnemonic :account="exportAcct" @close="exportAcct = undefined" />
   <upgrade-account :account="upgradeAcct" @close="upgradeAcct = undefined" />
-  <finish-airgap-request
-    :account="finishAcct"
-    @close="finishAcct = undefined"
-  />
 </template>
 
 <script lang="ts" setup>
@@ -315,7 +306,6 @@ const store = useAppStore();
 const showAdd = ref(false);
 const exportAcct = ref<AccountInfo>();
 const upgradeAcct = ref<AccountInfo>();
-const finishAcct = ref<AccountInfo>();
 
 // Both count top-level rows, which are only final once on-chain info shows
 // which accounts are rekeyed under another (and so have no menu of their own).

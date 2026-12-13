@@ -1,15 +1,23 @@
 // What the user reads when an Airgap code or file is refused
-// (scanErrorMessage), and the decisions of the "Finish a signed request"
-// dialog (utils/finishAirgap): how a signed group is named and shown, and
+// (scanErrorMessage), and the decisions of an account's Pending tab
+// (utils/finishAirgap): how a signed group is named and shown, and
 // what becomes of the kept request when it is sent.
 import { scanErrorMessage } from "@/services/Airgap";
 import {
   describeSigned,
   finishErrorMessage,
   sendKept,
+  keptFor,
+  summarizeKept,
   summarizeSigned,
 } from "@/utils/finishAirgap";
-import { FormatError } from "@galaxypay/lute-airgap/format";
+import type { StoredAirgapRequest } from "@/types";
+import {
+  buildTxnsFile,
+  FormatError,
+  newRequestId,
+  serialize,
+} from "@galaxypay/lute-airgap/format";
 import {
   encodeMsgpack,
   encodeUnsignedTransaction,
@@ -133,6 +141,64 @@ describe("summarizeSigned", () => {
     expect(summarizeSigned([encodeUnsignedTransaction(pay(1))])).toBe(
       "Signed request"
     );
+  });
+});
+
+/** A kept request for `txns`, each signed by `signer` or its sender. */
+function kept(
+  txns: Transaction[],
+  extra: Partial<StoredAirgapRequest> = {},
+  signer?: string
+): StoredAirgapRequest {
+  const id = newRequestId();
+  const file = buildTxnsFile(
+    id,
+    txns.map((txn) => ({ txn, signer: signer ?? txn.sender.toString() }))
+  );
+  return {
+    id,
+    text: serialize(file),
+    created: new Date().toISOString(),
+    lastValid: 1000n,
+    network: "TestNet",
+    ...extra,
+  };
+}
+
+describe("summarizeKept", () => {
+  it("names an unsigned request from the file that went out", () => {
+    expect(summarizeKept(kept([pay(1), pay(2)]))).toMatch(
+      / from .* and 1 more$/
+    );
+  });
+
+  it("names a signed request from its signed group", () => {
+    expect(summarizeKept(kept([pay(1)], { signed: [signed(pay(1))] }))).toBe(
+      summarizeSigned([signed(pay(1))])
+    );
+  });
+
+  it("falls back to a plain name for a file it cannot read", () => {
+    expect(summarizeKept(kept([pay(1)], { text: "{}" }))).toBe(
+      "Airgap request"
+    );
+  });
+});
+
+describe("keptFor", () => {
+  it("belongs to the sender", () => {
+    expect(keptFor(kept([pay(1)]), alice)).toBe(true);
+    expect(keptFor(kept([pay(1)]), bob)).toBe(false);
+  });
+
+  it("belongs to the auth address that signs a rekeyed sender's", () => {
+    const auth = generateAccount().addr.toString();
+    expect(keptFor(kept([pay(1)], {}, auth), auth)).toBe(true);
+    expect(keptFor(kept([pay(1)], {}, auth), alice)).toBe(true);
+  });
+
+  it("belongs nowhere when its file cannot be read", () => {
+    expect(keptFor(kept([pay(1)], { text: "{}" }), alice)).toBe(false);
   });
 });
 
