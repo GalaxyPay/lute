@@ -146,7 +146,7 @@ const mainTypes = computed(() => [
   },
   {
     title: AIRGAP,
-    subtitle: "Keys on an offline Lute Airgap USB stick",
+    subtitle: "Keys on an offline Lute Airgap USB stick or phone",
     icon: mdiLanDisconnect,
     select: () => (type.value = AIRGAP),
   },

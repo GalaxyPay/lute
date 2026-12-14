@@ -16,10 +16,10 @@
       </div>
       <qr-scan v-if="scanning" @payload="scanned" />
       <div v-else class="airgap-text">
-        On the device, choose <b>Send accounts to Lute</b>, then pick the file
-        it wrote:
+        On the device, choose <b>Send accounts to Lute</b>. From the USB stick,
+        pick the file it wrote:
         <span class="font-mono">{{ TRANSFER_DIR }}/{{ ACCOUNTS_FILE }}</span
-        >. With the phone app, scan its code instead.
+        >. From the phone, scan the code it shows.
       </div>
       <input
         ref="picker"
