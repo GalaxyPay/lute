@@ -3,7 +3,6 @@
     <AppBar />
     <v-main>
       <SettingsView />
-      <AddAccountDialog :visible="showAdd" @close="showAdd = false" />
       <SignDialog is-options />
     </v-main>
     <v-overlay v-model="store.overlay" persistent />
@@ -19,15 +18,8 @@ import { refresh } from "@/utils";
 import { encodeMsgpack } from "algosdk";
 
 const store = useAppStore();
-const showAdd = ref(false);
 
 onBeforeMount(async () => {
-  browser.runtime.onMessage.addListener(async (message: any) => {
-    if (message === "addAccount") {
-      showAdd.value = true;
-    }
-  });
-  browser.runtime.sendMessage("optionsReady");
   Sync.watch(store.getCache);
   Unlock.watch();
   store.loading++;

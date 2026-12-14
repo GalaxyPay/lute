@@ -2,8 +2,12 @@
 import type LuteTxns from "@/classes/LuteTxns";
 import { networks } from "@/data";
 import { del, readCache, set } from "@/dbLute";
-import { secretStatus } from "@/services/accountSecret";
 import { readTheme, saveTheme, THEME_KEY } from "@/services/themePref";
+import type {
+  DataSigningRequest,
+  SigningRequest,
+} from "@galaxypay/lute-airgap/session";
+import type { Raw } from "vue";
 import type {
   AccountHD,
   AccountInfo,
@@ -21,7 +25,9 @@ import type {
   TinyAsset,
 } from "@/types";
 import vuetify from "@/plugins/vuetify";
-import { deepClone, formatAddr, setIcon } from "@/utils";
+import { deepClone, setIcon } from "@/utils";
+import { buildAcctInfo } from "@/utils/acctInfo";
+import { LEDGER_VENDOR_ID } from "@/utils/ledgerAccess";
 import type { modelsv2 } from "algosdk";
 import { defineStore } from "pinia";
 
@@ -39,6 +45,10 @@ const SETTINGS = {
   hideBalances: false,
   autoLockMinutes: 0,
   swapSlippage: 1,
+  // Airgap signing: QR codes per second, and the last way chosen to carry
+  // the request to the signing device.
+  airgapQrSpeed: 12,
+  airgapVia: "stick" as "stick" | "phone",
 };
 
 const hotWalletSupport = crypto.subtle
@@ -95,6 +105,8 @@ export const useAppStore = defineStore("app", {
     hideBalances: false,
     autoLockMinutes: 0,
     swapSlippage: 1,
+    airgapQrSpeed: SETTINGS.airgapQrSpeed,
+    airgapVia: SETTINGS.airgapVia,
     unlocked: false,
     tinyman: undefined as TinyAsset[] | undefined,
     sandboxRouter: undefined as number | undefined,
@@ -104,6 +116,9 @@ export const useAppStore = defineStore("app", {
     favoriteAssets: {} as Record<string, number[]>,
     signingData: false,
     luteTxns: undefined as LuteTxns | undefined,
+    // Set while a request (transactions or a sign-in) is out for signing on
+    // an airgapped device.
+    airgap: undefined as Raw<SigningRequest | DataSigningRequest> | undefined,
     fallback: false,
     device: {
       transport: (navigator.hid ? "hid" : navigator.usb ? "usb" : undefined) as
@@ -113,91 +128,8 @@ export const useAppStore = defineStore("app", {
     },
   }),
   getters: {
-    acctInfo(state) {
-      const val: AccountInfo[] = [];
-      this.accounts
-        .filter(
-          (a) =>
-            this.signingData || !a.network || a.network === this.networkName
-        )
-        .forEach((a) => {
-          function getCanSign(acct: LuteAccount) {
-            const secret = secretStatus(acct, state);
-            const isFalcon25 =
-              state.falcon25Seeds.some((s) => s.id === acct.addr) ||
-              state.keystore.some((k) => k.id === `falcon25:${acct.addr}`);
-            const isHot =
-              !isFalcon25 &&
-              (state.keys.includes(acct.addr) ||
-                state.keystore.some((k) => k.id === `algo25:${acct.addr}`));
-            const canSign = isHot || isFalcon25 || acct.slot != null;
-            return { info, isHot, isFalcon25, canSign, secret };
-          }
-          const info = this.info.find((i) => i.address === a.addr);
-          const { isHot, isFalcon25, canSign, secret } = getCanSign(a);
-          if (isHot && !this.hotWallet) return;
-          const authAcct = this.accounts.find(
-            (a) => a.addr === info?.authAddr?.toString()
-          );
-          const auth = authAcct && getCanSign(authAcct);
-          const globalIdx = this.accounts.findIndex((ga) => ga.addr === a.addr);
-          if (!auth || (!canSign && !a.appId && !auth.canSign)) {
-            val.push({
-              ...a,
-              title: formatAddr(a.addr),
-              isHot,
-              isFalcon25,
-              canSign,
-              secret,
-              info,
-              globalIdx,
-              ns: this.nsObj[a.addr],
-            });
-          }
-          if (canSign || a.appId) {
-            this.info
-              .filter((i) => i.authAddr?.toString() === a.addr)
-              .sort((x, y) => x.address.localeCompare(y.address))
-              .forEach((i) => {
-                val.push({
-                  addr: i.address,
-                  // A saved watch account rekeyed here keeps its nickname.
-                  name: this.accounts.find((sa) => sa.addr === i.address)?.name,
-                  title: formatAddr(i.address),
-                  isHot: false,
-                  isFalcon25,
-                  canSign,
-                  secret,
-                  subType: "rekey",
-                  info: i,
-                  globalIdx,
-                  ns: this.nsObj[i.address],
-                });
-              });
-          }
-          if (a.xpub) {
-            this.info
-              .filter((i) => i.sibling === a.addr)
-              .sort((x, y) => x.addrIdx! - y.addrIdx!)
-              .forEach((i) => {
-                val.push({
-                  addr: i.address,
-                  title: formatAddr(i.address),
-                  isHot: false,
-                  isFalcon25: false,
-                  canSign,
-                  secret,
-                  subType: "hd",
-                  info: i,
-                  globalIdx,
-                  ns: this.nsObj[i.address],
-                  slot: a.slot,
-                  seedId: a.seedId,
-                });
-              });
-          }
-        });
-      return val;
+    acctInfo(): AccountInfo[] {
+      return buildAcctInfo(this);
     },
     sendAcctInfo(): AccountInfo[] {
       return this.acctInfo.filter((ai) => ai.canSign || ai.appId);
@@ -355,7 +287,9 @@ export const useAppStore = defineStore("app", {
     async getDevices() {
       if (this.device.transport) {
         const devices = await navigator[this.device.transport].getDevices();
-        this.device.list = devices.filter((d) => d.vendorId === 0x2c97);
+        this.device.list = devices.filter(
+          (d) => d.vendorId === LEDGER_VENDOR_ID
+        );
       }
     },
     selectDevice(device: any) {

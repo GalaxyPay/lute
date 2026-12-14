@@ -90,6 +90,7 @@
         @back="type = undefined"
       />
       <falcon v-else-if="type === FALCON" @close="show = false" />
+      <airgap v-else-if="type === AIRGAP" @close="show = false" />
     </v-card>
   </v-dialog>
 </template>
@@ -98,6 +99,7 @@
 import {
   mdiAtom,
   mdiChevronDown,
+  mdiLanDisconnect,
   mdiChevronRight,
   mdiClose,
   mdiEye,
@@ -119,6 +121,7 @@ const MSIG = "Multi-sig account";
 const HOT = "Algo25 account";
 const CONVERT = "Non-standard wallets";
 const FALCON = "Falcon25 account";
+const AIRGAP = "Airgap account";
 
 const showMore = ref(false);
 const mainTypes = computed(() => [
@@ -140,6 +143,12 @@ const mainTypes = computed(() => [
     subtitle: "Post-quantum secure",
     icon: mdiAtom,
     select: () => (type.value = FALCON),
+  },
+  {
+    title: AIRGAP,
+    subtitle: "Keys on an offline Lute Airgap USB stick",
+    icon: mdiLanDisconnect,
+    select: () => (type.value = AIRGAP),
   },
 ]);
 const moreTypes = [
@@ -235,6 +244,7 @@ function alertSelect(val: string) {
   margin-top: 2px;
   color: rgb(var(--v-theme-text-muted));
   opacity: 1;
+  line-clamp: unset;
   -webkit-line-clamp: unset;
 }
 .type-item--more {

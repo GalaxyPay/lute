@@ -1,3 +1,4 @@
+import { forgetSent } from "@/services/AirgapPending";
 import Algo from "@/services/Algo";
 import { waitForConfirmation } from "algosdk";
 
@@ -9,6 +10,10 @@ export async function send(
   try {
     const { txid } = await Algo.algod.sendRawTransaction(signedTxn).do();
     const res = await waitForConfirmation(Algo.algod, txid, 10);
+    // Confirmed: an Airgap request kept for this group is done with. Not
+    // before, as a group the node accepted can still drop out of its pool;
+    // until then the user can send it again from the kept copy.
+    forgetSent(txid).catch((err) => console.error(err));
     store.refresh++;
     store.setSnackbar(success, "success");
     store.overlay = false;

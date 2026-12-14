@@ -12,6 +12,7 @@ An open-source wallet for the [Algorand](https://algorand.co) blockchain, availa
 
 - Manage Algorand and AVM assets from any modern browser
 - Hardware wallet support via Ledger (WebHID / WebUSB)
+- Cold storage for post-quantum (Falcon-1024) and classic keys with [Lute Airgap](https://github.com/GalaxyPay/lute-airgap), on a USB stick or an offline phone: transactions are signed offline and carried over as files or animated QR codes
 - Installable as a PWA or browser extension
 - Client-side key management: your keys reside on your device
 - Built with audited cryptographic libraries

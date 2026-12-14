@@ -1,5 +1,9 @@
+import Airgap, { airgapHdPath } from "@/services/Airgap";
+import { AlgorandApp } from "@/services/LedgerApp";
+import { connectLedger } from "@/services/LedgerTransport";
 import Signer, { SignContext } from "@/services/Signer";
 import type {
+  AccountInfo,
   Siwa,
   StdSignData,
   StdSignDataResponse,
@@ -10,15 +14,13 @@ import {
   isBadPassword,
   needsPassword,
   signDataResponseSafe,
-  selectDevice,
   sendOrPostMessage,
 } from "@/utils";
-import TransportWebHID from "@ledgerhq/hw-transport-webhid";
-import TransportWebUSB from "@ledgerhq/hw-transport-webusb";
+import { refusedSignDataPrefix } from "@/utils/signDataPrefix";
+import { FormatError } from "@galaxypay/lute-airgap/format";
 import { addressFromPQKey, encodeAddress, FALCON_1024_SCHEME } from "algosdk";
 import canonicalize from "canonicalize";
 import { FALCON_DET1024_PUBKEY_SIZE } from "falcon-1024";
-import { AlgorandApp } from "ledger-algorand-js";
 
 export enum ScopeType {
   UNKNOWN = -1,
@@ -159,9 +161,18 @@ export default class LuteData {
     try {
       switch (this.metadata.encoding) {
         case "base64":
-          this.jsonString = new TextDecoder().decode(
-            Uint8Array.fromBase64(this.stdSignData.data)
-          );
+          // Strict, so the text checked below is exactly the bytes signed:
+          // a default TextDecoder drops a leading BOM and replaces invalid
+          // UTF-8, and the signature would then be over other bytes than
+          // the dapp's. Lute Airgap refuses the same messages.
+          try {
+            this.jsonString = new TextDecoder("utf-8", {
+              fatal: true,
+              ignoreBOM: true,
+            }).decode(Uint8Array.fromBase64(this.stdSignData.data));
+          } catch {
+            throw ERROR_FAILED_DECODING;
+          }
           break;
         default:
           throw ERROR_FAILED_DECODING;
@@ -306,6 +317,49 @@ export default class LuteData {
     );
   }
 
+  /**
+   * The signature from a Lute Airgap device, which shows the message and
+   * runs these checks again before it signs. The request names the
+   * signer's address, not its public key: for Falcon the two agree, as
+   * signerAcct matched the address to the key.
+   *
+   * The device refuses a derivation path that does not name its key. As on
+   * a Ledger, Lute names the path itself: an HD account's own, and none for
+   * a phrase account, whose key no path describes. The path goes to the
+   * device only: the dapp's answer carries the request as the dapp sent it,
+   * not where in the user's wallet the key sits.
+   */
+  private async airgapSign(
+    acct: AccountInfo,
+    isFalcon: boolean,
+    signer: Uint8Array
+  ) {
+    const path = airgapHdPath(acct);
+    const { requestId, scheme } = this.stdSignData;
+    try {
+      return await Airgap.signData(
+        {
+          signer: acct.addr,
+          // Re-encoded: the device reads only padded standard base64.
+          data: Uint8Array.fromBase64(this.stdSignData.data).toBase64(),
+          domain: this.stdSignData.domain,
+          authenticatorData: this.stdSignData.authenticatorData.toBase64(),
+          ...(requestId != null ? { requestId } : {}),
+          ...(path ? { hdPath: `m/${path}` } : {}),
+          ...(scheme != null ? { scheme } : {}),
+          scope: this.metadata.scope,
+          encoding: this.metadata.encoding,
+        },
+        isFalcon ? signer : undefined
+      );
+    } catch (err: any) {
+      // The package's errors carry a string code; the dapp needs a number.
+      if (err instanceof FormatError)
+        throw new SignDataError(err.message, 4300);
+      throw err;
+    }
+  }
+
   async sign(password?: string) {
     try {
       if (!this.validated || !this.jsonString || !this.siwa)
@@ -318,9 +372,17 @@ export default class LuteData {
         Buffer.from(this.stdSignData.authenticatorData)
       );
       const toSign = new Uint8Array([...dataHash, ...authHash]);
+      // Before any key or device sees it: see refusedSignDataPrefix.
+      if (refusedSignDataPrefix(toSign))
+        throw new SignDataError(
+          "This sign-in's bytes happen to read as a smart-contract authorization, so it is refused. Ask the site to try again: a new sign-in will differ.",
+          4300
+        );
 
       let signature: Uint8Array;
-      if (isFalcon) {
+      if (acct.airgap) {
+        signature = await this.airgapSign(acct, isFalcon, signer);
+      } else if (isFalcon) {
         const ctx = new SignContext(password);
         try {
           const res = await Signer.signFalconBytes(acct, toSign, ctx);
@@ -339,25 +401,20 @@ export default class LuteData {
           ctx.dispose();
         }
       } else if (acct?.slot != null) {
-        this.stdSignData.hdPath = `m/44'/283'/${acct.slot}'/0/0`;
-        await this.store.getDevices();
-        const t = this.store.device.transport;
-        if (!t) throw Error("This browser does not support Ledger");
-        const hidOrUsb = t === "hid" ? TransportWebHID : TransportWebUSB;
-        let transport;
-        const firstDevice = this.store.device.list[0] as HIDDevice & USBDevice;
-        if (firstDevice && !this.store.ledgerSelect) {
-          transport = await hidOrUsb.open(firstDevice);
-        } else {
-          this.store.device.showSelector = true;
-          const device = await selectDevice();
-          this.store.device.showSelector = false;
-          transport = await hidOrUsb.open(device);
+        // For the Ledger only, as for an Airgap device: not sent back.
+        const forLedger = {
+          ...this.stdSignData,
+          hdPath: `m/44'/283'/${acct.slot}'/0/0`,
+        };
+        const transport = await connectLedger();
+        try {
+          const algoApp = new AlgorandApp(transport);
+          this.store.setSnackbar("Review on Ledger...", "info", -1);
+          const resp = await algoApp.signData(forLedger, this.metadata);
+          signature = resp.signature;
+        } finally {
+          await transport.close();
         }
-        const algoApp = new AlgorandApp(transport);
-        this.store.setSnackbar("Review on Ledger...", "info", -1);
-        const resp = await algoApp.signData(this.stdSignData, this.metadata);
-        signature = resp.signature;
       } else {
         const ctx = new SignContext(password);
         try {

@@ -240,6 +240,18 @@ export interface LuteAccount {
    * Missing on older accounts until the seed next signs.
    */
   falconPk?: string;
+  /**
+   * Set when the key lives on a Lute Airgap stick: Lute holds no secret and
+   * signs by exchanging files. Names the key type on the stick: xhd is an
+   * Ed25519 HD-wallet key and signs exactly as algo25 does.
+   */
+  airgap?: "falcon25" | "algo25" | "xhd";
+  /**
+   * For an xhd Airgap account, where its key lies under the device's phrase:
+   * m/44'/283'/account'/0/index. Shown to the user only. Deliberately not
+   * slot/seedId/xpub/idxs, which make Lute sign with a Ledger or its own seed.
+   */
+  airgapPath?: { account: number; index: number };
 }
 
 /**
@@ -249,10 +261,12 @@ export interface LuteAccount {
  * - keystore-opaque: one-way 1.x material; mnemonic must be re-entered to export
  * - legacy-seed: 1.x seed that did not decrypt under the wallet password
  * - legacy-key: 1.x non-extractable Algo25 CryptoKey
+ * - airgap: on a Lute Airgap stick; signed by file exchange
  */
 export type SecretStatus =
   | "none"
   | "ledger"
+  | "airgap"
   | "passkey"
   | "keystore"
   | "keystore-opaque"
@@ -407,6 +421,28 @@ export interface KeystoreRecord {
 }
 
 export type KeystoreMeta = Pick<KeystoreRecord, "id" | "kind" | "form">;
+
+/**
+ * An Airgap request Lute started itself, kept so it can be finished from
+ * the signed file after the window that started it is gone. Nothing in it
+ * is secret: it is the file Lute gave the device.
+ */
+export interface StoredAirgapRequest {
+  id: string;
+  /** The request file's text, exactly as it went out. */
+  text: string;
+  /** ISO time it was made. */
+  created: string;
+  /** The group's earliest last valid round; past it nothing can be sent. */
+  lastValid: bigint;
+  /** The network Lute was on, by name, to send it there. */
+  network: string;
+  /**
+   * The signed group, once the device's file has come back and been
+   * checked, so a send that failed can be tried again without the file.
+   */
+  signed?: Uint8Array[];
+}
 
 interface KeystoreHeaderBase {
   v: 2;

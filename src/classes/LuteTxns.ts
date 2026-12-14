@@ -6,6 +6,8 @@ import { isBadPassword, needsPassword, sendOrPostMessage } from "@/utils";
 import { findSigner } from "@/utils/findSigner";
 import { findNetwork } from "@/utils/networks";
 import { signer } from "@/utils/signers";
+import { FormatError } from "@galaxypay/lute-airgap/format";
+import { toRaw } from "vue";
 import {
   AtomicTransactionComposer,
   type BoxReference,
@@ -79,7 +81,14 @@ export default class LuteTxns {
     if (this.finished) return;
     const message = {
       action: "error",
-      code: err.cause,
+      // The package's errors carry a string code; ARC-27 needs a number.
+      // ARC-1 has no code for a general failure: it defines rejecting a
+      // request as throwing 4300, so that is what any error without its
+      // own code (4001, 4100, 4201...) is sent as, a refused file included.
+      code:
+        err instanceof FormatError || typeof err.cause !== "number"
+          ? 4300
+          : err.cause,
       message: err.message,
       debug: this.store.debug,
     };
@@ -445,7 +454,9 @@ export default class LuteTxns {
           indexesToSign,
           this.txns.map((txn) => txn.authAddr),
           password,
-          this.msig
+          this.msig,
+          // Only the request the in-app dialog is showing is Lute's own.
+          { dapp: toRaw(this.store.luteTxns) !== toRaw(this) }
         );
         signerResponse.forEach((arr, ix) => {
           signedTxns[indexesToSign[ix]!] = arr;

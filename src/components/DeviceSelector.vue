@@ -24,12 +24,37 @@
         text="Re-scan devices"
         @click="store.getDevices()"
       />
+      <v-btn
+        v-if="!store.isWeb"
+        block
+        size="large"
+        variant="text"
+        class="mt-2"
+        text="Connect another Ledger"
+        @click="openPermissionsPage('ledger')"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+// Picks among the Ledger devices already granted to Lute. The extension
+// grants more on its permissions page, as its side panel cannot show the
+// browser's device chooser.
+import { LEDGER_ALLOWED } from "@/utils/ledgerAccess";
+import { openPermissionsPage } from "@/utils/permissionsPage";
+
 const store = useAppStore();
+
+function onMessage(message: any) {
+  if (message === LEDGER_ALLOWED) store.getDevices();
+}
+onMounted(() => {
+  if (!store.isWeb) browser.runtime.onMessage.addListener(onMessage);
+});
+onBeforeUnmount(() => {
+  if (!store.isWeb) browser.runtime.onMessage.removeListener(onMessage);
+});
 const headers: any[] = [
   { key: "index", sortable: false },
   { title: "Name", key: "productName", sortable: false },

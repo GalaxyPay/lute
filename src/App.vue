@@ -34,6 +34,8 @@
 
 <script lang="ts" setup>
 import type { AccountHD, MsgpackHD } from "@/types";
+import { pruneRequests } from "@/services/AirgapPending";
+import Algo from "@/services/Algo";
 import Sync from "@/services/Sync";
 import Unlock from "@/services/Unlock";
 import { dappLinkProblem, fetchAsync, refresh } from "@/utils";
@@ -81,6 +83,7 @@ onBeforeMount(async () => {
   await store.getCache();
   await Unlock.isUnlocked();
   if (!route.meta.modal) {
+    void pruneAirgapRequests();
     store.refresh++;
     store.tinyman = await fetchAsync(
       "https://asa-list.tinyman.org/assets.json"
@@ -88,6 +91,26 @@ onBeforeMount(async () => {
   }
   store.loading--;
 });
+
+/**
+ * Deletes the Airgap requests kept for finishing later that have expired,
+ * so one the user never came back for does not stay in the profile. The
+ * node is asked for its round only if a request is kept on this network.
+ */
+async function pruneAirgapRequests() {
+  try {
+    await pruneRequests(store.networkName, async () => {
+      try {
+        return (await Algo.algod.status().do()).lastRound;
+      } catch {
+        // Without a round, age alone expires a request.
+        return undefined;
+      }
+    });
+  } catch (err) {
+    console.error(err);
+  }
+}
 
 async function goldCheck() {
   if (store.theme === "gold") {

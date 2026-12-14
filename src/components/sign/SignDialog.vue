@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import Airgap from "@/services/Airgap";
 import { mdiClose } from "@mdi/js";
 import { useDisplay, useLayout } from "vuetify";
 
@@ -75,6 +76,8 @@ const show = computed({
 });
 
 function close() {
+  // A request out on an airgapped device is abandoned with the dialog.
+  Airgap.cancel();
   // A request Lute cannot sign fails with its reason, not as a rejection.
   if (store.luteTxns?.signerError) return store.luteTxns.rejectUnsignable();
   const message = { action: "close", debug: store.debug };

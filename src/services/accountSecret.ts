@@ -16,7 +16,10 @@ export interface SecretContext {
   keystore: KeystoreMeta[];
 }
 
-type AccountRef = Pick<LuteAccount, "addr" | "seedId" | "slot" | "appId">;
+type AccountRef = Pick<
+  LuteAccount,
+  "addr" | "seedId" | "slot" | "appId" | "airgap"
+>;
 
 export function isHd(acct: AccountRef) {
   return !!acct.seedId && acct.slot != null;
@@ -32,7 +35,7 @@ export function secretKind(
   acct: AccountRef,
   c: SecretContext
 ): KeystoreKind | undefined {
-  if (acct.appId) return undefined;
+  if (acct.appId || acct.airgap) return undefined;
   if (isHd(acct)) {
     const sd = c.seeds.find((s) => s.id === acct.seedId);
     return sd?.credentialId ? undefined : "bip39";
@@ -48,6 +51,7 @@ export function secretKind(
 
 export function secretStatus(acct: AccountRef, c: SecretContext): SecretStatus {
   if (acct.appId) return "none";
+  if (acct.airgap) return "airgap";
   if (isHd(acct)) {
     const sd = c.seeds.find((s) => s.id === acct.seedId);
     if (sd?.credentialId) return "passkey";
