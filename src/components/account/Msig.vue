@@ -359,7 +359,11 @@ async function sendSigs() {
     const grp = app.value!.groups[Number(signGroup.value?.nonce) - 1]!;
     // The ARC-55 app stores 64-byte ed25519 signatures. A Falcon member's
     // has no place there: refuse it instead of storing zeros in its place.
-    const sigs = signedTxns.value.map((t) => {
+    // A transaction stored already signed (a swap's other side, a LogicSig)
+    // is not this member's to sign: it comes back as stored, whatever its
+    // signature, and its slot holds zeros that buildGroup never reads.
+    const sigs = signedTxns.value.map((t, idx) => {
+      if (grp.stxns[idx]) return new Uint8Array(64);
       const sig = decodeSignedTransaction(t).sig;
       if (!sig)
         throw Error(
