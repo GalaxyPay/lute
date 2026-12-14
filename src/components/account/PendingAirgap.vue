@@ -5,7 +5,7 @@
         {{
           matched.stored.signed
             ? "Lute has this request, signed and not yet sent. It was made"
-            : "The file answers this request, made"
+            : "What you loaded answers this request, made"
         }}
         {{ new Date(matched.stored.created).toLocaleString() }} on
         {{ matched.stored.network }}. Check it is the one you mean to send:
@@ -63,7 +63,7 @@
             {{
               r.stored.signed
                 ? "Signed, not yet sent"
-                : "Waiting for the signed file"
+                : "Waiting for the signed file or code"
             }}
             · made {{ new Date(r.stored.created).toLocaleString() }}
           </v-list-item-subtitle>
