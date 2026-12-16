@@ -11,6 +11,25 @@ export const LEDGER_VENDOR_ID = 0x2c97;
 
 export type LedgerTransport = "hid" | "usb";
 
+function isAndroid(): boolean {
+  const platform = (
+    navigator as Navigator & { userAgentData?: { platform?: string } }
+  ).userAgentData?.platform;
+  if (platform) return platform === "Android";
+  return /Android/i.test(navigator.userAgent);
+}
+
+/**
+ * The API Lute talks to a Ledger through. Android browsers may expose WebHID
+ * without it working for a Ledger (Brave's chooser returns no device, Chrome
+ * never gets a reply), while WebUSB is Ledger's standard path there, so
+ * Android prefers WebUSB. Elsewhere WebHID comes first.
+ */
+export function pickLedgerTransport(): LedgerTransport | undefined {
+  if (navigator.usb && (isAndroid() || !navigator.hid)) return "usb";
+  return navigator.hid ? "hid" : undefined;
+}
+
 /** Sent by the permissions page once the user has granted a Ledger. */
 export const LEDGER_ALLOWED = "ledgerAllowed";
 
