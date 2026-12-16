@@ -3,6 +3,7 @@ import type LuteTxns from "@/classes/LuteTxns";
 import { networks } from "@/data";
 import { del, readCache, set } from "@/dbLute";
 import { readTheme, saveTheme, THEME_KEY } from "@/services/themePref";
+import { pickLedgerTransport } from "@/utils/ledgerAccess";
 import type {
   DataSigningRequest,
   SigningRequest,
@@ -121,8 +122,7 @@ export const useAppStore = defineStore("app", {
     airgap: undefined as Raw<SigningRequest | DataSigningRequest> | undefined,
     fallback: false,
     device: {
-      transport: (navigator.hid ? "hid" : navigator.usb ? "usb" : undefined) as
-        "hid" | "usb" | undefined,
+      transport: pickLedgerTransport(),
       showSelector: false,
       list: [] as (HIDDevice | USBDevice)[],
     },
