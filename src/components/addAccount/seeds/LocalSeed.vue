@@ -11,6 +11,7 @@
       <new-key
         :number-of-words="24"
         @hide-tabs="hideTabs = true"
+        @stage="newKeyStage = $event"
         @seed="(id, seed) => $emit('seed', id, seed)"
       />
     </v-window-item>
@@ -38,11 +39,10 @@ const emit = defineEmits(["seed", "stage"]);
 const store = useAppStore();
 const hideTabs = ref(false);
 const tab = ref(0);
+const newKeyStage = ref("ready");
 
-// For the HD wallet step title. NewKey hides the tabs for its word check.
-const stage = computed(() =>
-  tab.value === 1 ? "import" : hideTabs.value ? "check" : "new"
-);
+// For the HD wallet step title.
+const stage = computed(() => (tab.value === 1 ? "import" : newKeyStage.value));
 watch(stage, (s) => emit("stage", s), { immediate: true });
 
 // Passkeys can no longer create seeds, but one registered with an earlier
