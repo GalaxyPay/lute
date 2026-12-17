@@ -5,3 +5,4 @@ allowBuilds:
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - "@galaxypay/lute-airgap@1.0.0"
+  - "vue-router@5.7.3"

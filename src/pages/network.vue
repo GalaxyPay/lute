@@ -29,6 +29,8 @@
 </template>
 
 <script lang="ts" setup>
+definePage({ meta: { modal: true } });
+
 import { networks } from "@/data";
 import { set } from "@/dbLute";
 import {

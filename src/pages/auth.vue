@@ -68,6 +68,8 @@
 </template>
 
 <script lang="ts" setup>
+definePage({ meta: { modal: true } });
+
 import LuteData from "@/classes/LuteData";
 import LuteDataOld from "@/classes/LuteData.old";
 import Airgap from "@/services/Airgap";

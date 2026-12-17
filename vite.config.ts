@@ -45,6 +45,9 @@ export default defineConfig({
   plugins: [
     VueRouter({
       dts: "src/route-map.d.ts",
+      caseSensitive: false,
+      trailingSlash: "ignore",
+      experimental: { paramParsers: true },
     }),
     AutoImport({
       imports: [
