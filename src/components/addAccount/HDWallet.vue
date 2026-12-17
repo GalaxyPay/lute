@@ -70,7 +70,7 @@ let picked: SeedRow;
 // Display only: the step bars and dialog title follow the state above.
 const adding = ref(false);
 const autoPicked = ref(false);
-const stage = ref<"new" | "check" | "import">("new");
+const stage = ref<"ready" | "new" | "check" | "import">("ready");
 const steps = computed(() =>
   autoPicked.value
     ? []
@@ -91,6 +91,7 @@ const title = computed(() => {
   if (current.value === "Accounts") return "Choose accounts to add";
   if (current.value === "Seed") return "Choose a seed";
   return {
+    ready: "Create a new seed",
     new: "Write down your mnemonic",
     check: "Confirm your mnemonic",
     import: "Import your mnemonic",
@@ -214,7 +215,7 @@ async function reset() {
   accounts.value = [];
   adding.value = false;
   autoPicked.value = false;
-  stage.value = "new";
+  stage.value = "ready";
   rows.value = await loadRows();
 }
 

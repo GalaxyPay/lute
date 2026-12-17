@@ -15,7 +15,7 @@
               class="word-field"
               hide-details="auto"
               density="compact"
-              :type="visible.includes(n) ? 'text' : 'password'"
+              :type="visible ? 'text' : 'password'"
               autocomplete="one-time-code"
               autocapitalize="none"
               autocorrect="off"
@@ -33,13 +33,6 @@
             >
               <template #prepend-inner>
                 <span class="word-num">{{ n + 1 }}</span>
-              </template>
-              <template #append-inner>
-                <v-icon
-                  :icon="visible.includes(n) ? mdiEyeOff : mdiEye"
-                  size="14"
-                  @click="toggleVisible(n)"
-                />
               </template>
             </v-text-field>
             <v-sheet
@@ -72,13 +65,13 @@
           color="text-body"
           text="Show all"
           :append-icon="mdiEye"
-          @click="showAll()"
+          @click="visible = true"
         />
         <v-btn
           color="text-body"
           text="Hide all"
           :append-icon="mdiEyeOff"
-          @click="visible = []"
+          @click="visible = false"
         />
       </div>
       <v-btn variant="flat" :text="buttonText" type="submit" />
@@ -111,7 +104,7 @@ const opensUp = (n: number) =>
 const store = useAppStore();
 const form = ref();
 const mnemonicArray = ref<string[]>([]);
-const visible = ref<number[]>([]);
+const visible = ref(false);
 const focused = ref(-1);
 const highlighted = ref(0);
 const dismissed = ref(false);
@@ -269,16 +262,6 @@ function handleKeydown(e: KeyboardEvent) {
       }
       return;
   }
-}
-
-function toggleVisible(wordIndex: number) {
-  const idx = visible.value.indexOf(wordIndex);
-  if (idx > -1) visible.value.splice(idx, 1);
-  else visible.value.push(wordIndex);
-}
-
-function showAll() {
-  visible.value = Array.from(Array(props.numberOfWords).keys());
 }
 
 async function importKey() {
