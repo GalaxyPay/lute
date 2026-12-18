@@ -85,6 +85,8 @@
 </template>
 
 <script lang="ts" setup>
+definePage({ meta: { modal: true } });
+
 import router from "@/router";
 import { isUpgradeable } from "@/services/accountSecret";
 import Msig from "@/services/Msig";

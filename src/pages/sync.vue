@@ -18,23 +18,37 @@
 import { resetSidePanel } from "@/utils";
 import { useRoute, useRouter } from "vue-router";
 
+definePage({
+  meta: { modal: true },
+  params: {
+    query: {
+      token: {},
+      tabId: {
+        // TODO: could be activated to remove the ready logic, and go to 404
+        // required: true,
+        parser: "int",
+      },
+      panel: "flag",
+    },
+  },
+});
+
 const store = useAppStore();
 const route = useRoute();
 const router = useRouter();
 const ready = ref(false);
 let tabId: number | undefined;
 let token: string | undefined;
-const inPanel = !store.isWeb && !!route.query.panel;
+const inPanel = !store.isWeb && route.params.panel;
 
 onMounted(async () => {
   if (store.isWeb) {
-    token = route.query.token?.toString();
+    token = route.params.token;
     // Out of the address bar at once; it is single use either way.
-    if (token) await router.replace({ query: {} });
+    if (token) await router.replace({ name: "/sync" });
     ready.value = !!token;
   } else {
-    const raw = Number(route.query.tabId);
-    tabId = Number.isInteger(raw) ? raw : undefined;
+    tabId = route.params.tabId;
     // The background resets the panel to the wallet when this disconnects,
     // so closing the panel mid-sync does not leave it on a dead sync page.
     if (inPanel) browser.runtime.connect({ name: "luteSidepanel" });

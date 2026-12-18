@@ -18,9 +18,14 @@ import type {
   _ExtractParamParserType,
 } from 'vue-router/experimental'
 
+// Custom route params parsers
+type Param_flag = _ExtractParamParserType<typeof import('./params/flag.ts').parser>
+
 declare module 'vue-router' {
   interface TypesConfig {
-    _ParamParsers: {}
+    _ParamParsers: {
+      'flag': { type: Param_flag }
+    }
     RouteNamedMap: import('vue-router/auto-routes').RouteNamedMap
     _RouteFileInfoMap: import('vue-router/auto-routes')._RouteFileInfoMap
   }
@@ -36,6 +41,13 @@ declare module 'vue-router/auto-routes' {
       '/',
       Record<never, never>,
       Record<never, never>,
+      | never
+    >,
+    '/[addr]': RouteRecordInfo<
+      '/[addr]',
+      '/:addr',
+      { 'addr': string },
+      { 'addr': string },
       | never
     >,
     '/auth': RouteRecordInfo<
@@ -90,8 +102,8 @@ declare module 'vue-router/auto-routes' {
     '/sync': RouteRecordInfo<
       '/sync',
       '/sync',
-      Record<never, never>,
-      Record<never, never>,
+      { 'panel'?: Param_flag /* raw param parser */ | undefined, 'tabId'?: number | undefined, 'token'?: string | undefined },
+      { 'panel': Param_flag /* raw param parser */, 'tabId': number | undefined, 'token': string | undefined },
       | never
     >,
   }
@@ -114,6 +126,14 @@ declare module 'vue-router/auto-routes' {
         | never
       pathParamNames:
         | never
+    }
+    'src/pages/[addr].vue': {
+      routes:
+        | '/[addr]'
+      views:
+        | never
+      pathParamNames:
+        | 'addr'
     }
     'src/pages/auth.vue': {
       routes:
