@@ -7,5 +7,6 @@ import Account from "@/components/account/Account.vue";
 
 definePage({ props: true });
 
-defineProps<{ addr: string }>();
+// eslint-disable-next-line
+defineProps();
 </script>

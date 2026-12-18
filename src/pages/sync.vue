@@ -21,12 +21,20 @@ import { useRoute, useRouter } from "vue-router";
 definePage({
   meta: { modal: true },
   params: {
-    query: { token: {}, tabId: { parser: "int" }, panel: "flag" },
+    query: {
+      token: {},
+      tabId: {
+        // TODO: could be activated to remove the ready logic, and go to 404
+        // required: true,
+        parser: "int",
+      },
+      panel: "flag",
+    },
   },
 });
 
 const store = useAppStore();
-const route = useRoute("/sync");
+const route = useRoute();
 const router = useRouter();
 const ready = ref(false);
 let tabId: number | undefined;
