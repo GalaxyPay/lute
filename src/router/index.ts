@@ -2,11 +2,10 @@ import type { App } from "vue";
 import { createWebHistory } from "vue-router";
 import { handleHotUpdate, resolver } from "vue-router/auto-resolver";
 import {
-  experimental_createRouter,
+  experimental_createRouter as createRouter,
   RouterLink,
   RouterView,
 } from "vue-router/experimental";
-import { OptionsApiPlugin } from "vue-router/options-api";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -18,7 +17,7 @@ declare module "vue-router" {
   }
 }
 
-const router = experimental_createRouter({
+const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   resolver,
 });
@@ -40,8 +39,6 @@ export function installRouter(app: App) {
   app.component("RouterLink", RouterLink);
   app.component("RouterView", RouterView);
   app.use(router);
-  // Vuetify reads $route and $router (R0135 without this plugin).
-  app.use(OptionsApiPlugin, { router });
 }
 
 export default router;
