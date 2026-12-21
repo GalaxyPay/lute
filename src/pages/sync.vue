@@ -24,8 +24,6 @@ definePage({
     query: {
       token: {},
       tabId: {
-        // TODO: could be activated to remove the ready logic, and go to 404
-        // required: true,
         parser: "int",
       },
       panel: "flag",
