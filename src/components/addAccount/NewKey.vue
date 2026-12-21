@@ -1,4 +1,23 @@
 <template>
+  <div v-if="page === -1">
+    <div class="dialog-body d-flex flex-column align-center ga-4 text-center">
+      <v-icon :icon="mdiEyeOffOutline" size="40" color="primary" />
+      <p class="text-text-body">
+        Next, Lute will show a new
+        <b class="text-high-emphasis">{{ props.numberOfWords }}-word mnemonic</b
+        >. Anyone who sees it can take everything in this
+        {{ isBip39 ? "wallet" : "account" }}.
+      </p>
+      <p class="text-muted text-body-2">
+        Make sure you are somewhere private, with no one and no camera able to
+        see your screen, and have a way to write it down. Already have a
+        mnemonic? Choose <b class="text-high-emphasis">Import</b> instead.
+      </p>
+    </div>
+    <v-card-actions>
+      <v-btn variant="flat" text="Show mnemonic" @click="reveal" />
+    </v-card-actions>
+  </div>
   <div v-show="page === 0">
     <div class="dialog-body d-flex flex-column ga-4">
       <p class="text-text-body">
@@ -31,14 +50,7 @@
       </p>
     </div>
     <v-card-actions>
-      <v-btn
-        variant="flat"
-        text="Next"
-        @click="
-          page = 1;
-          $emit('hideTabs');
-        "
-      />
+      <v-btn variant="flat" text="Next" @click="page = 1" />
     </v-card-actions>
   </div>
   <v-form
@@ -68,7 +80,7 @@
 import Keystore from "@/services/Keystore";
 import type { LuteAccount, Unlocker } from "@/types";
 import { copyToClipboard, getFalconKey, isCancelled } from "@/utils";
-import { mdiContentCopy } from "@mdi/js";
+import { mdiContentCopy, mdiEyeOffOutline } from "@mdi/js";
 import * as bip39 from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import {
@@ -83,7 +95,7 @@ const props = defineProps({
   convertion: { type: String },
 });
 
-const emit = defineEmits(["close", "hideTabs", "seed"]);
+const emit = defineEmits(["close", "hideTabs", "stage", "seed"]);
 const store = useAppStore();
 const unlocker = ref<Unlocker>();
 const saving = ref(false);
@@ -97,10 +109,23 @@ const mn = isBip39.value
 const falconKey = props.isFalcon ? getFalconKey(mn) : undefined;
 const addr = falconKey?.address || acct.addr;
 const mnemonicArray = mn.split(" ");
-const page = ref(0);
+// Hold the mnemonic back until the user is ready to see it. A conversion
+// shows the mnemonic the user just entered, so it skips this.
+const page = ref(props.convertion ? 0 : -1);
+// For the HD wallet step title.
+watch(
+  page,
+  (p) => emit("stage", p === -1 ? "ready" : p === 0 ? "new" : "check"),
+  { immediate: true }
+);
 const challenge = Math.floor(Math.random() * props.numberOfWords) + 1;
 const form = ref();
 const match = (v: string) => v === mnemonicArray[challenge - 1] || "Incorrect";
+
+function reveal() {
+  page.value = 0;
+  emit("hideTabs");
+}
 
 async function submit() {
   try {
