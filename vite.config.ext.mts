@@ -29,6 +29,9 @@ export const sharedConfig: UserConfig = {
   plugins: [
     VueRouter({
       dts: "src/route-map.d.ts",
+      caseSensitive: false,
+      trailingSlash: "ignore",
+      experimental: { paramParsers: true },
     }),
     Vue({ template: { transformAssetUrls } }),
     Vuetify({

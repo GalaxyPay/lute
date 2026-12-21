@@ -238,8 +238,8 @@ async function propose() {
     const resp = await luteSigner([txn1, txn2], [0]);
     store.snackbar.display = false;
     const query = {
-      tx1: b64url(resp[0]!.toBase64()),
-      tx2: b64url(txn2.toByte().toBase64()),
+      tx1: [b64url(resp[0]!.toBase64())],
+      tx2: [b64url(txn2.toByte().toBase64())],
     };
     form.value?.reset();
     await router.push({ path: "/swap", query });
