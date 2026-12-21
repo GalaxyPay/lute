@@ -126,7 +126,8 @@ async function removeFromWallet(addrIdx: number) {
 }
 
 function acctDetails(_event: any, row: any) {
-  if (isAdded(row.item.address)) router.push(row.item.address);
+  if (isAdded(row.item.address))
+    router.push({ name: "/[addr]", params: { addr: row.item.address } });
 }
 </script>
 

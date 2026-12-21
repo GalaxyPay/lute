@@ -278,6 +278,9 @@
 </template>
 
 <script lang="ts" setup>
+// Extension entry pages; the router guard redirects them to "/".
+definePage({ alias: ["/main/index.html", "/dist/main/index.html"] });
+
 import { networks } from "@/data";
 import { keystoreTx, set } from "@/dbLute";
 import router from "@/router";
@@ -389,7 +392,7 @@ async function removeAccount(addr: string) {
 }
 
 function acctDetails(_event: any, row: any) {
-  router.push(row.item.addr);
+  router.push({ name: "/[addr]", params: { addr: row.item.addr } });
 }
 
 function disableUp(addr: string) {

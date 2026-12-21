@@ -1,49 +1,28 @@
-/**
- * router/index.ts
- *
- * Automatic routes for `./src/pages/*.vue`
- */
+import type { App } from "vue";
+import { createWebHistory } from "vue-router";
+import { handleHotUpdate } from "vue-router/auto-resolver";
+import { RouterLink, RouterView } from "vue-router/experimental";
+import { createAppRouter } from "./create";
 
-// Composables
-import { createRouter, createWebHistory } from "vue-router";
-import { routes } from "vue-router/auto-routes";
-
-for (const route of routes) {
-  const modals = ["/connect", "/sign", "/auth", "/network", "/sync"];
-  if (modals.includes(route.name!.toString())) {
-    route.meta = { modal: true };
+declare module "vue-router" {
+  interface RouteMeta {
+    /** Opened in a window by a dApp or the extension: no app navigation. */
+    modal?: boolean;
+  }
+  interface TypesConfig {
+    Router: typeof router;
   }
 }
 
-routes.push(
-  {
-    path: "/:addr",
-    component: () => import("@/components/account/Account.vue"),
-    props: true,
-  },
-  {
-    path: "/dist/main/index.html",
-    component: () => import("@/pages/index.vue"),
-  },
-  {
-    path: "/main/index.html",
-    component: () => import("@/pages/index.vue"),
-  }
-);
+const router = createAppRouter(createWebHistory(import.meta.env.BASE_URL));
 
-const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
-  routes,
-});
+if (import.meta.hot) handleHotUpdate(router);
 
-router.beforeEach(async (to) => {
-  const actions = ["connect", "sign", "auth", "swap", "network", "sync"];
-  const action = to.query.action?.toString();
-  if (action && actions.includes(action)) {
-    delete to.query.action;
-    return { path: `/${action}`, query: to.query };
-  }
-  if (to.path.includes("/main/index.html")) return { path: "/" };
-});
+/** The experimental router does not register its components. */
+export function installRouter(app: App) {
+  app.component("RouterLink", RouterLink);
+  app.component("RouterView", RouterView);
+  app.use(router);
+}
 
 export default router;

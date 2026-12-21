@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Lute dev dApp</title>
+    <style>
+      body {
+        font:
+          14px system-ui,
+          sans-serif;
+        max-width: 640px;
+        margin: 24px auto;
+        padding: 0 16px;
+        color: #ddd;
+        background: #1b1b1f;
+      }
+      fieldset {
+        border: 1px solid #444;
+        border-radius: 6px;
+        margin: 0 0 14px;
+        display: grid;
+        grid-template-columns: 110px 1fr;
+        gap: 8px 10px;
+        align-items: center;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 5px 8px;
+        border-radius: 4px;
+        border: 1px solid #555;
+        background: #26262b;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      pre {
+        background: #111;
+        padding: 10px;
+        border-radius: 6px;
+        min-height: 120px;
+        max-height: 360px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-size: 12px;
+      }
+      small {
+        color: #999;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Lute dev dApp</h2>
+    <p>
+      <small
+        >Opens Lute's modal pages the way lute-connect does on the web, on this
+        dev server. Dev only: never built or shipped.</small
+      >
+    </p>
+
+    <fieldset>
+      <label for="network">Network</label>
+      <select id="network"></select>
+      <label for="addr">Address</label>
+      <input id="addr" placeholder="Filled in by Connect" spellcheck="false" />
+      <label for="size">Popup size</label>
+      <select id="size">
+        <option value="500x750" selected>500 × 750 (lute-connect)</option>
+        <option value="360x640">360 × 640 (phone)</option>
+        <option value="800x900">800 × 900 (tablet)</option>
+        <option value="1280x900">1280 × 900 (desktop)</option>
+      </select>
+      <label for="count">Sign: txns</label>
+      <input id="count" type="number" min="1" max="16" value="1" />
+      <label for="name">dApp name</label>
+      <input id="name" value="Dev dApp" />
+    </fieldset>
+
+    <div class="actions">
+      <button id="connect">Connect</button>
+      <button id="sign">Sign</button>
+      <button id="auth">Sign in</button>
+      <button id="network-add">Add network</button>
+      <button id="clear">Clear log</button>
+    </div>
+
+    <pre id="log"></pre>
+
+    <script type="module" src="./dapp.ts"></script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 <template>
   <template v-if="xs">
     <v-bottom-navigation
-      v-if="notModal"
+      v-if="shell.bottomNav"
       grow
       :height="54"
       :disabled="!!store.loading"
@@ -24,14 +24,14 @@
   </template>
   <v-navigation-drawer
     v-model="navDrawer"
-    :permanent="mdAndUp"
+    :permanent="shell.drawerPermanent"
     :width="mdAndUp ? 232 : 290"
     :color="mdAndUp ? 'background' : 'surface'"
     class="app-drawer"
     :class="xs && 'app-drawer--touch'"
   >
     <!-- Otherwise the app bar shows the logo and network chip. -->
-    <div v-if="store.isWeb && mdAndUp" class="drawer-logo">
+    <div v-if="shell.drawerLogo" class="drawer-logo">
       <lute-logo
         :color="store.theme === 'gold' ? 'url(#gradient)' : 'currentColor'"
         :width="99"
@@ -111,12 +111,14 @@
 import { networks } from "@/data";
 import { set } from "@/dbLute";
 import router from "@/router";
+import { useAppShell } from "@/utils/useAppShell";
 import { mdiArrowTopRight } from "@mdi/js";
 import { useDisplay } from "vuetify";
 
 const appVersion = __APP_VERSION__;
 const store = useAppStore();
 const { mdAndUp, xs } = useDisplay();
+const shell = useAppShell();
 
 const items = [{ title: "Accounts", to: "/", exact: true }];
 const links = [
@@ -128,10 +130,9 @@ const links = [
   { title: "GitHub", href: "https://github.com/GalaxyPay/lute" },
 ];
 
-const notModal = computed(() => !router.currentRoute.value.meta?.modal);
 const navDrawer = computed({
   get() {
-    return notModal.value && (mdAndUp.value || store.drawer);
+    return shell.value.drawer;
   },
   set(val) {
     store.drawer = val;
