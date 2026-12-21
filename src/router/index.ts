@@ -1,11 +1,8 @@
 import type { App } from "vue";
 import { createWebHistory } from "vue-router";
-import { handleHotUpdate, resolver } from "vue-router/auto-resolver";
-import {
-  experimental_createRouter as createRouter,
-  RouterLink,
-  RouterView,
-} from "vue-router/experimental";
+import { handleHotUpdate } from "vue-router/auto-resolver";
+import { RouterLink, RouterView } from "vue-router/experimental";
+import { createAppRouter } from "./create";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -17,20 +14,7 @@ declare module "vue-router" {
   }
 }
 
-const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
-  resolver,
-});
-
-router.beforeEach(async (to) => {
-  const actions = ["connect", "sign", "auth", "swap", "network", "sync"];
-  const action = to.query.action?.[0];
-  if (action && actions.includes(action)) {
-    const { action: _, ...query } = to.query;
-    return { path: `/${action}`, query };
-  }
-  if (to.path.includes("/main/index.html")) return { path: "/" };
-});
+const router = createAppRouter(createWebHistory(import.meta.env.BASE_URL));
 
 if (import.meta.hot) handleHotUpdate(router);
 
