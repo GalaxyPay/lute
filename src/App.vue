@@ -18,7 +18,7 @@
 
 <template>
   <v-app>
-    <AppBar v-if="showAppBar" />
+    <AppBar v-if="shell.appBar" />
     <AppNav />
     <v-main>
       <div v-show="!dappLinkProblem" style="display: contents">
@@ -39,17 +39,11 @@ import Algo from "@/services/Algo";
 import Sync from "@/services/Sync";
 import Unlock from "@/services/Unlock";
 import { dappLinkProblem, fetchAsync, refresh } from "@/utils";
+import { useAppShell } from "@/utils/useAppShell";
 import { decodeMsgpack, modelsv2 } from "algosdk";
-import { useRoute } from "vue-router";
-import { useDisplay } from "vuetify";
 
 const store = useAppStore();
-const route = useRoute();
-const { mdAndUp } = useDisplay();
-// On wide web layouts the logo sits in the permanent drawer instead.
-const showAppBar = computed(
-  () => !(store.isWeb && mdAndUp.value && !route.meta.modal)
-);
+const shell = useAppShell();
 
 function optionsRefreshListener() {
   browser.runtime.onMessage.addListener(async (message: any) => {
@@ -82,7 +76,7 @@ onBeforeMount(async () => {
   }
   await store.getCache();
   await Unlock.isUnlocked();
-  if (!route.meta.modal) {
+  if (shell.value.startupWork) {
     void pruneAirgapRequests();
     store.refresh++;
     store.tinyman = await fetchAsync(
