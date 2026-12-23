@@ -1,6 +1,7 @@
 // Utilities
 import type LuteTxns from "@/classes/LuteTxns";
 import { networks } from "@/data";
+import { TERMS_VERSION, type TermsAgreement } from "@/data/terms";
 import { del, readCache, set } from "@/dbLute";
 import { readTheme, saveTheme, THEME_KEY } from "@/services/themePref";
 import { pickLedgerTransport } from "@/utils/ledgerAccess";
@@ -73,6 +74,8 @@ export const useAppStore = defineStore("app", {
     accounts: [] as LuteAccount[],
     // Set by the first getCache; until then the account list is unknown.
     cacheLoaded: false,
+    // The terms version the user last agreed to; 0 if never.
+    termsVersion: 0,
     info: [] as AccountHD[],
     // The network `info` was loaded for. Until it matches networkName,
     // rekeyed accounts show as top-level rows instead of under their signer.
@@ -201,6 +204,7 @@ export const useAppStore = defineStore("app", {
       this.$patch({
         ...settings,
         cacheLoaded: true,
+        termsVersion: (c.app.terms as TermsAgreement | undefined)?.version ?? 0,
         hotWallet,
         // allNetworks is the built-ins plus custom networks by name.
         networkName:
@@ -240,6 +244,14 @@ export const useAppStore = defineStore("app", {
       if (!next.length) delete all[key];
       this.favoriteAssets = all;
       await set("app", "favoriteAssets", deepClone(all));
+    },
+    async agreeTerms() {
+      const agreement: TermsAgreement = {
+        version: TERMS_VERSION,
+        agreedAt: Date.now(),
+      };
+      await set("app", "terms", agreement);
+      this.termsVersion = TERMS_VERSION;
     },
     async setSwapSlippage(pct: number) {
       this.swapSlippage = pct;

@@ -26,6 +26,7 @@
       </div>
       <DappLinkError v-if="dappLinkProblem" :problem="dappLinkProblem" />
       <SignDialog />
+      <TermsGate />
     </v-main>
     <v-overlay v-model="store.overlay" persistent />
     <Snackbar v-if="!store.showDialogSnack" />
