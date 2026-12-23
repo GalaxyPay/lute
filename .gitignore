@@ -34,5 +34,4 @@ pnpm-debug.log*
 
 extension/manifest.json
 *.zip
-.eslintrc-auto-import.json
 coverage

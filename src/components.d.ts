@@ -74,6 +74,8 @@ declare module 'vue' {
     SwapAssetIcon: typeof import('./components/account/swap/SwapAssetIcon.vue')['default']
     SyncResult: typeof import('./components/keystore/SyncResult.vue')['default']
     SyncSession: typeof import('./components/keystore/SyncSession.vue')['default']
+    TermsGate: typeof import('./components/TermsGate.vue')['default']
+    TermsText: typeof import('./components/TermsText.vue')['default']
     TxnTable: typeof import('./components/account/TxnTable.vue')['default']
     UpgradeAccount: typeof import('./components/keystore/UpgradeAccount.vue')['default']
     Vault: typeof import('./components/account/vault/Vault.vue')['default']

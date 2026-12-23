@@ -1,7 +1,7 @@
 {
   "name": "lute",
   "displayName": "Lute",
-  "version": "2.2.4",
+  "version": "2.3.0",
   "type": "module",
   "description": "An Algorand Wallet",
   "license": "AGPL-3.0-only",
@@ -12,13 +12,13 @@
     "devx:background": "npm run buildx:background -- --mode development",
     "devx:web": "vite --config vite.config.ext.mts",
     "devx:js": "npm run buildx:js -- --mode development",
-    "devx:client": "vite build --config vite.config.client.mts --mode development",
+    "devx:client": "cross-env LUTE_ENTRY=client vite build --config vite.config.lib.mts --bypass-lock --mode development",
     "build": "vite build",
     "buildx": "cross-env NODE_ENV=production run-s clear buildx:web buildx:prepare buildx:background buildx:js",
     "buildx:prepare": "esno scripts/prepare.ts",
-    "buildx:background": "vite build --config vite.config.background.mts",
+    "buildx:background": "cross-env LUTE_ENTRY=background vite build --config vite.config.lib.mts --bypass-lock",
     "buildx:web": "vite build --config vite.config.ext.mts",
-    "buildx:js": "vite build --config vite.config.content.mts",
+    "buildx:js": "cross-env LUTE_ENTRY=content vite build --config vite.config.lib.mts --bypass-lock",
     "preview": "vite preview",
     "clear": "rimraf --glob extension/dist extension/manifest.json extension.*",
     "lint": "eslint . --fix",
@@ -95,5 +95,9 @@
   "engines": {
     "node": ">=22.16.0"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.29.0",
+  "prettier": {
+    "trailingComma": "es5",
+    "endOfLine": "lf"
+  }
 }

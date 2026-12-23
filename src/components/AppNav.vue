@@ -98,9 +98,8 @@
         </a>
         <div class="text-dim">
           Lute · Version {{ appVersion }} ·
-          <router-link to="/privacy" class="text-dim"
-            >Privacy policy</router-link
-          >
+          <router-link to="/terms" class="text-dim">Terms</router-link> ·
+          <router-link to="/privacy" class="text-dim">Privacy</router-link>
         </div>
       </div>
     </template>

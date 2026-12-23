@@ -106,6 +106,13 @@ declare module 'vue-router/auto-routes' {
       { 'panel': Param_flag /* raw param parser */, 'tabId': number | undefined, 'token': string | undefined },
       | never
     >,
+    '/terms': RouteRecordInfo<
+      '/terms',
+      '/terms',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
   }
 
   /**
@@ -194,6 +201,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/sync.vue': {
       routes:
         | '/sync'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/terms.vue': {
+      routes:
+        | '/terms'
       views:
         | never
       pathParamNames:

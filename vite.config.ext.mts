@@ -53,9 +53,6 @@ export const sharedConfig: UserConfig = {
         },
       ],
       dts: r("src/auto-imports.d.ts"),
-      eslintrc: {
-        enabled: true,
-      },
       vueTemplate: true,
     }),
     // https://github.com/antfu/unplugin-vue-components
@@ -150,9 +147,5 @@ export default defineConfig(({ command }) => ({
         },
       },
     },
-  },
-  test: {
-    globals: true,
-    environment: "jsdom",
   },
 }));

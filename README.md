@@ -51,11 +51,11 @@ Lute 2.0 stores every local key in one keystore, protected by a single wallet pa
 
 ## Contributing
 
-See [CONTRIBUTING](CONTRIBUTING.md).
+See [CONTRIBUTING](.github/CONTRIBUTING.md).
 
 ## Security
 
-If you discover a vulnerability, **do not open a public issue**. See [SECURITY](SECURITY.md).
+If you discover a vulnerability, **do not open a public issue**. See [SECURITY](.github/SECURITY.md).
 
 ## License
 
