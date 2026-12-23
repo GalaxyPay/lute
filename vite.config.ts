@@ -61,9 +61,6 @@ export default defineConfig({
       // Committed src/auto-imports.d.ts is owned by vite.config.ext.mts, whose
       // imports are a superset (adds `browser`, used by shared components).
       dts: false,
-      eslintrc: {
-        enabled: true,
-      },
       vueTemplate: true,
     }),
     Components({

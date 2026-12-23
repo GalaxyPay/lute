@@ -28,7 +28,7 @@ See the [README](README.md) for the full list of scripts.
 
 ### Editor
 
-The repo includes shared VS Code settings. Accept the recommended extensions when prompted (Prettier, ESLint, Vue, Vitest, EditorConfig). Files are then formatted with Prettier on save, and ESLint fixes are applied on manual save. Other editors should use Prettier with the repo's `.prettierrc` and respect `.editorconfig`.
+The repo includes shared VS Code settings. Accept the recommended extensions when prompted (Prettier, ESLint, Vue, Vitest, EditorConfig). Files are then formatted with Prettier on save, and ESLint fixes are applied on manual save. Other editors should use Prettier with the repo's Prettier config (in `package.json`) and respect `.editorconfig`.
 
 ## How to Contribute
 
