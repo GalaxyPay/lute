@@ -34,7 +34,14 @@
       </v-card>
       <v-card class="stat-card">
         <div class="stat-label">Total value (USD)</div>
-        <div class="stat-value"><masked-value :text="usdText" /></div>
+        <div class="stat-value">
+          <masked-value :text="usdText" />
+          <v-tooltip
+            activator="parent"
+            location="top"
+            :text="`ALGO price: ${algoPrice}`"
+          />
+        </div>
       </v-card>
     </template>
   </div>
@@ -138,6 +145,15 @@ const usdText = computed(() =>
         currency: "USD",
         maximumFractionDigits: 2,
       })
+  )
+);
+const algoPrice = computed(() =>
+  pending(algoUsd.value, (n) =>
+    n.toLocaleString(undefined, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 4,
+    })
   )
 );
 // Every card shrinks to the longest amount so the row stays even. Hidden
