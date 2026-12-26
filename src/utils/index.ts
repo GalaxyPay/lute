@@ -22,7 +22,7 @@ export {
   resetSidePanel,
   sendOrPostMessage,
 } from "./messaging";
-export { refresh } from "./refresh";
+export { refresh, refreshIfStale } from "./refresh";
 export { resolveProtocol } from "./resolveProtocol";
 export { maxAlgoSend, send } from "./send";
 export {

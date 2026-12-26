@@ -100,10 +100,30 @@ export async function getAlgoUsd() {
   try {
     const [a] = await fetchBatch([0n]);
     usd = { price: a?.usdPrice, ts: Date.now() };
-    return usd.price;
   } catch (err) {
     console.error(err);
   }
+  // After a failure, the last known price beats none.
+  return usd?.price;
+}
+
+let lastLoad: Promise<unknown> = Promise.resolve();
+
+/**
+ * Loads the prices of `ids` and ALGO, and publishes them in unitPrices. Loads
+ * run one at a time, so callers asking together share the cached answers.
+ */
+export function loadPrices(ids: bigint[]) {
+  const load = lastLoad.then(async () => {
+    const [units, algoUsd] = await Promise.all([
+      getUnitPrices(ids),
+      getAlgoUsd(),
+    ]);
+    unitPrices.value = units;
+    return { units, algoUsd };
+  });
+  lastLoad = load;
+  return load;
 }
 
 /** For tests: prices are MainNet-only, so the app never needs to clear them. */
@@ -113,9 +133,9 @@ export function clearPriceCache() {
   unitPrices.value = new Map();
 }
 
-/** ALGO per base unit of each priced MainNet asset. The Accounts overview
- * publishes this once it has resolved decimals, so other views can value
- * holdings without fetching; until it has run, they show nothing. */
+/** ALGO per base unit of each priced MainNet asset. loadPrices publishes this
+ * for the Accounts overview and the background refresh, so other views can
+ * value holdings without fetching; until then, they show nothing. */
 export const unitPrices = shallowRef(new Map<bigint, number>());
 
 /** ALGO value of a holding, if its price is already known. */

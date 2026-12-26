@@ -48,12 +48,7 @@
 </template>
 
 <script lang="ts" setup>
-import {
-  formatAlgoValue,
-  getAlgoUsd,
-  getUnitPrices,
-  unitPrices,
-} from "@/services/Prices";
+import { formatAlgoValue, loadPrices, unitPrices } from "@/services/Prices";
 import { bigintToString } from "@/utils";
 
 const store = useAppStore();
@@ -95,6 +90,8 @@ watch(
     const id = ++run;
     if (!priced.value) {
       unitPrices.value = new Map();
+      assetAlgo.value = undefined;
+      loading.value = false;
       return;
     }
     if (!ready.value) {
@@ -102,17 +99,14 @@ watch(
       loading.value = false;
       return;
     }
-    loading.value = true;
+    // Later loads keep the last value on screen until the new one is in.
+    loading.value = assetAlgo.value === undefined;
     const held = holdings.value;
-    const [units, usd] = await Promise.all([
-      getUnitPrices([...held.keys()]),
-      getAlgoUsd(),
-    ]);
+    const { units, algoUsd: usd } = await loadPrices([...held.keys()]);
     if (id !== run) return;
     const known = [...units].map(
       ([assetId, unit]) => Number(held.get(assetId)) * unit
     );
-    unitPrices.value = units;
     assetAlgo.value = known.reduce((a, b) => a + b, 0);
     pricedCount.value = known.length;
     algoUsd.value = usd;

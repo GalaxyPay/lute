@@ -39,15 +39,18 @@ const Algo = {
   },
 };
 
-export async function getAuthAccts(addr: string): Promise<string[]> {
+/** Accounts rekeyed to `addr`. Throws if the indexer cannot be asked. */
+export async function findAuthAccts(addr: string): Promise<string[]> {
   if (!Algo.indexer) return [];
+  const { accounts } = await Algo.indexer.searchAccounts().authAddr(addr).do();
+  return accounts.map((a: any) => a.address);
+}
+
+/** As findAuthAccts, but tells the user of a failure and returns none. */
+export async function getAuthAccts(addr: string): Promise<string[]> {
   const store = useAppStore();
   try {
-    const { accounts } = await Algo.indexer
-      .searchAccounts()
-      .authAddr(addr)
-      .do();
-    return accounts.map((a: any) => a.address);
+    return await findAuthAccts(addr);
   } catch (err: any) {
     store.setSnackbar("Indexer error", "error");
     console.error(err);

@@ -41,10 +41,12 @@ import Sync from "@/services/Sync";
 import Unlock from "@/services/Unlock";
 import { dappLinkProblem, fetchAsync, refresh } from "@/utils";
 import { useAppShell } from "@/utils/useAppShell";
+import { useAutoRefresh } from "@/utils/useAutoRefresh";
 import { decodeMsgpack, modelsv2 } from "algosdk";
 
 const store = useAppStore();
 const shell = useAppShell();
+useAutoRefresh(() => shell.value.startupWork);
 
 function optionsRefreshListener() {
   browser.runtime.onMessage.addListener(async (message: any) => {

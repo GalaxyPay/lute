@@ -242,7 +242,7 @@ const minBalance = computed(() =>
     ? bigintToString(acct.value.info.minBalance, 6)
     : "-"
 );
-// Only from prices the Accounts overview has already loaded.
+// Only from prices already loaded, by the overview or a background refresh.
 const assetValue = computed(() => {
   let total: number | undefined;
   for (const h of acct.value?.info?.assets ?? []) {
