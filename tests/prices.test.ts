@@ -5,7 +5,9 @@ import {
   clearPriceCache,
   getAlgoUsd,
   getUnitPrices,
+  loadPrices,
   mapLimit,
+  unitPrices,
 } from "@/services/Prices";
 
 let inFlight = 0;
@@ -93,6 +95,27 @@ describe("getAlgoUsd", () => {
     expect(await getAlgoUsd()).toBe(0.125);
     expect(await getAlgoUsd()).toBe(0.125);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("loadPrices", () => {
+  it("publishes prices, asking once for callers that overlap", async () => {
+    const [a] = await Promise.all([loadPrices([4n]), loadPrices([4n])]);
+    expect(a.algoUsd).toBe(0.125);
+    expect(unitPrices.value.get(4n)).toBe(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last prices when a later load fails", async () => {
+    await loadPrices([4n]);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 10 * 60_000);
+    fetchMock.mockRejectedValueOnce(Error("down"));
+    fetchMock.mockRejectedValueOnce(Error("down"));
+    const { algoUsd } = await loadPrices([4n]);
+    vi.restoreAllMocks();
+    expect(algoUsd).toBe(0.125);
+    expect(unitPrices.value.get(4n)).toBe(4);
   });
 });
 
