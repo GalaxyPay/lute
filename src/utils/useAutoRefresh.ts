@@ -5,7 +5,7 @@ import { refreshIfStale } from "./refresh";
 export const RETURN_AGE = 60_000;
 /** While the page stays visible; matches how long prices are cached. */
 export const VISIBLE_AGE = 3 * 60_000;
-const TICK = 60_000;
+const TICK = 30_000;
 
 /**
  * Keeps balances and prices current in a page left open: on returning to it,

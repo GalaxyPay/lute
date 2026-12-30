@@ -10,7 +10,7 @@ const API = "https://api.hay.app/api/assets/prices";
 const KEY = "hay_pk_pknm6ujwuphntck4jt6qronh2u";
 const BATCH = 100;
 const CONCURRENCY = 4;
-const TTL = 5 * 60_000;
+const TTL = 3 * 60_000;
 // Below this the price comes from thin pools, which is where spam tokens get
 // absurd prices.
 const MIN_CONFIDENCE = 0.5;
